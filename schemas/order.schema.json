@@ -1,0 +1,36 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "order.schema.json",
+  "title": "Order",
+  "type": "object",
+  "required": ["order_id", "case_id", "network_id", "status"],
+  "properties": {
+    "order_id":              { "type": "string" },
+    "case_id":               { "type": "string", "format": "uuid" },
+    "network_id":            { "type": "string" },
+    "status": {
+      "type": "string",
+      "enum": [
+        "waiting_for_signature",
+        "signed",
+        "waiting_for_order_details",
+        "order_details_received",
+        "sent_to_warehouse",
+        "waiting_for_manual_data",
+        "ready_for_1c",
+        "1c_processing",
+        "completed",
+        "failed",
+        "cancelled"
+      ]
+    },
+    "bid_reference":         { "type": ["string", "null"] },
+    "edi_doc_url":           { "type": ["string", "null"], "format": "uri" },
+    "responsible_chat_id":   { "type": ["string", "null"] },
+    "warehouse_chat_ids":    { "type": "array", "items": { "type": "string" } },
+    "raw_edi_payload":       { "type": "object" },
+    "created_at":            { "type": "string", "format": "date-time" },
+    "updated_at":            { "type": "string", "format": "date-time" }
+  },
+  "additionalProperties": false
+}

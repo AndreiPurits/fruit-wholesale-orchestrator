@@ -1,0 +1,109 @@
+{
+  "name": "wf_doc_expiry_monitor",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": { "interval": [{ "field": "cronExpression", "expression": "0 8 * * *" }] }
+      },
+      "id": "node-dem-001",
+      "name": "CRON 08:00 daily",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [240, 200]
+    },
+    {
+      "parameters": {},
+      "id": "node-dem-002",
+      "name": "Execute Workflow Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1,
+      "position": [240, 420]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ (() => { const docId = $('Execute Workflow Trigger').item?.json?.doc_id; return docId ? `SELECT doc_id, product_sku, doc_type, expiry_date, status, case_id FROM fruit_orchestrator.product_docs WHERE doc_id = '${docId}' AND status NOT IN ('expired','superseded')` : `SELECT doc_id, product_sku, doc_type, expiry_date, status, case_id FROM fruit_orchestrator.product_docs WHERE status NOT IN ('expired','superseded') AND expiry_date IS NOT NULL`; })() }}",
+        "options": {}
+      },
+      "id": "node-dem-003",
+      "name": "Fetch docs to check",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [500, 300]
+    },
+    {
+      "parameters": {
+        "batchSize": 10,
+        "options": {}
+      },
+      "id": "node-dem-004",
+      "name": "Split in Batches",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [720, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const today = new Date();\nconst soon = new Date(today);\nsoon.setDate(soon.getDate() + 14);\nconst expiryDate = $json.expiry_date ? new Date($json.expiry_date) : null;\nlet newStatus = 'valid';\nlet notification = null;\nif (expiryDate) {\n  if (expiryDate < today) {\n    newStatus = 'expired';\n    notification = 'doc_expired';\n  } else if (expiryDate <= soon) {\n    newStatus = 'expiring_soon';\n    notification = 'doc_expiring_soon';\n  }\n}\nreturn [{ json: { ...$json, new_expiry_status: newStatus, notification_type: notification } }];"
+      },
+      "id": "node-dem-005",
+      "name": "Classify expiry",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [940, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [{ "value1": "={{ $json.notification_type }}", "operation": "isNotEmpty" }]
+        }
+      },
+      "id": "node-dem-006",
+      "name": "Needs notification?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [1160, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ `UPDATE fruit_orchestrator.product_docs SET status = CASE WHEN '${$json.new_expiry_status}' = 'expired' THEN 'expired'::document_status WHEN '${$json.new_expiry_status}' = 'expiring_soon' THEN 'expiring_soon'::document_status ELSE status END, expiry_status = '${$json.new_expiry_status}' WHERE doc_id = '${$json.doc_id}'` }}",
+        "options": {}
+      },
+      "id": "node-dem-007",
+      "name": "Update doc status",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [1380, 200]
+    },
+    {
+      "parameters": {
+        "workflowId": { "__rl": true, "mode": "name", "value": "wf_telegram_notify" }
+      },
+      "id": "node-dem-008",
+      "name": "→ wf_telegram_notify",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [1380, 380]
+    }
+  ],
+  "connections": {
+    "CRON 08:00 daily":       { "main": [[{ "node": "Fetch docs to check", "type": "main", "index": 0 }]] },
+    "Execute Workflow Trigger":{ "main": [[{ "node": "Fetch docs to check", "type": "main", "index": 0 }]] },
+    "Fetch docs to check":    { "main": [[{ "node": "Split in Batches",    "type": "main", "index": 0 }]] },
+    "Split in Batches":       { "main": [[{ "node": "Classify expiry",     "type": "main", "index": 0 }]] },
+    "Classify expiry":        { "main": [[{ "node": "Needs notification?", "type": "main", "index": 0 }]] },
+    "Needs notification?": {
+      "main": [
+        [
+          { "node": "Update doc status",    "type": "main", "index": 0 },
+          { "node": "→ wf_telegram_notify", "type": "main", "index": 0 }
+        ],
+        []
+      ]
+    }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "tags": [{ "name": "docs" }, { "name": "v2" }]
+}

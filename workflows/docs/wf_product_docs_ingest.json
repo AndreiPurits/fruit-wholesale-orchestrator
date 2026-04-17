@@ -1,0 +1,97 @@
+{
+  "name": "wf_product_docs_ingest",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "node-pdi-001",
+      "name": "Execute Workflow Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $input.item.json;\nconst required = ['doc_type','product_sku'];\nconst missing = required.filter(f => !d[f]);\nif (missing.length) throw new Error(`Missing: ${missing.join(', ')}`);\nif (!d.file_url && !d.file_binary) throw new Error('Either file_url or file_binary required');\nreturn [{ json: { ...d, doc_id: $input.item.json.doc_id || crypto.randomUUID() } }];"
+      },
+      "id": "node-pdi-002",
+      "name": "Validate + Assign doc_id",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "={{ `${$env.S3_ENDPOINT}/${$env.S3_BUCKET}/cases/${$json.case_id || 'standalone'}/docs/${$json.doc_id}/original.pdf` }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "options": {}
+      },
+      "id": "node-pdi-003",
+      "name": "Upload to S3",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ `INSERT INTO fruit_orchestrator.product_docs (doc_id, case_id, product_sku, doc_type, source, original_s3_path, status) VALUES ('${$('Validate + Assign doc_id').item.json.doc_id}', ${$('Validate + Assign doc_id').item.json.case_id ? `'${$('Validate + Assign doc_id').item.json.case_id}'` : 'NULL'}, '${$('Validate + Assign doc_id').item.json.product_sku}', '${$('Validate + Assign doc_id').item.json.doc_type}', '${$('Validate + Assign doc_id').item.json.source || 'api'}', '${$('Upload to S3').item.json.s3_path || ''}', 'pending_extraction') ON CONFLICT (doc_id) DO NOTHING RETURNING doc_id` }}",
+        "options": {}
+      },
+      "id": "node-pdi-004",
+      "name": "Insert product_doc record",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ `INSERT INTO fruit_orchestrator.case_document_links (case_id, order_line_id, doc_id, sku, link_type, is_primary) SELECT ol.case_id, ol.line_id, '${$('Validate + Assign doc_id').item.json.doc_id}', ol.sku, '${$('Validate + Assign doc_id').item.json.doc_type}', FALSE FROM fruit_orchestrator.order_lines ol JOIN fruit_orchestrator.orders o ON o.order_id = ol.order_id AND o.status NOT IN ('completed','failed','cancelled') WHERE ol.sku = '${$('Validate + Assign doc_id').item.json.product_sku}' ON CONFLICT (case_id, order_line_id, doc_id) DO NOTHING` }}",
+        "options": {}
+      },
+      "id": "node-pdi-005",
+      "name": "Auto-link to open cases by SKU",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [1120, 300]
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "schema": "fruit_orchestrator",
+        "table": "audit_log",
+        "columns": "doc_id,workflow,event,actor",
+        "options": {}
+      },
+      "id": "node-pdi-006",
+      "name": "Audit Log",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [1340, 300]
+    },
+    {
+      "parameters": {
+        "workflowId": { "__rl": true, "mode": "name", "value": "wf_entity_extraction" }
+      },
+      "id": "node-pdi-007",
+      "name": "→ wf_entity_extraction",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [1560, 300]
+    }
+  ],
+  "connections": {
+    "Execute Workflow Trigger":      { "main": [[{ "node": "Validate + Assign doc_id",    "type": "main", "index": 0 }]] },
+    "Validate + Assign doc_id":      { "main": [[{ "node": "Upload to S3",                "type": "main", "index": 0 }]] },
+    "Upload to S3":                  { "main": [[{ "node": "Insert product_doc record",   "type": "main", "index": 0 }]] },
+    "Insert product_doc record":     { "main": [[{ "node": "Auto-link to open cases by SKU", "type": "main", "index": 0 }]] },
+    "Auto-link to open cases by SKU":{ "main": [[{ "node": "Audit Log",                   "type": "main", "index": 0 }]] },
+    "Audit Log":                     { "main": [[{ "node": "→ wf_entity_extraction",       "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "tags": [{ "name": "docs" }, { "name": "v2" }]
+}

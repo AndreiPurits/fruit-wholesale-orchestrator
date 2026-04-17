@@ -1,0 +1,98 @@
+{
+  "name": "wf_signature_confirmation",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "node-sc-001",
+      "name": "Execute Workflow Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "workflowId": { "__rl": true, "mode": "name", "value": "wf_telegram_notify" },
+        "options": {}
+      },
+      "id": "node-sc-002",
+      "name": "Notify via Telegram (link only)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [460, 300],
+      "notes": "Sends notification with EDI portal link. Does NOT confirm signature. Telegram has no authority over signature status."
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE fruit_orchestrator.cases SET n8n_wait_execution_id = '{{ $execution.id }}' WHERE case_id = '{{ $('Execute Workflow Trigger').item.json.case_id }}'",
+        "options": {}
+      },
+      "id": "node-sc-003",
+      "name": "Store execution_id for resume",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "resume": "webhook",
+        "webhookSuffix": "={{ 'signature-callback/' + $('Execute Workflow Trigger').item.json.case_id }}",
+        "options": {
+          "webhookButtonLabel": "Awaiting EDI portal callback",
+          "responseData": "firstEntryJson"
+        }
+      },
+      "id": "node-sc-004",
+      "name": "Wait for EDI Signature Callback",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1,
+      "position": [900, 300],
+      "notes": "ONLY resumes when EDI/signature portal POSTs to /webhook/signature-callback/{case_id}. Telegram button sig_ack does NOT resume this node."
+    },
+    {
+      "parameters": {
+        "jsCode": "// Validate callback payload from EDI portal\nconst d = $input.item.json;\nif (!d.signed_at || !d.signer_name) throw new Error('Invalid signature callback: missing signed_at or signer_name');\nreturn [{ json: d }];"
+      },
+      "id": "node-sc-005",
+      "name": "Validate EDI Callback",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1120, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE fruit_orchestrator.orders SET status = 'signed', updated_at = NOW() WHERE case_id = '{{ $('Execute Workflow Trigger').item.json.case_id }}'",
+        "options": {}
+      },
+      "id": "node-sc-006",
+      "name": "Update Order: signed",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [1340, 300]
+    },
+    {
+      "parameters": {
+        "workflowId": { "__rl": true, "mode": "name", "value": "wf_telegram_notify" },
+        "options": {}
+      },
+      "id": "node-sc-007",
+      "name": "Notify: signature confirmed",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [1560, 300],
+      "notes": "Informational only. Tells responsible person the signature was confirmed by EDI portal."
+    }
+  ],
+  "connections": {
+    "Execute Workflow Trigger":      { "main": [[{ "node": "Notify via Telegram (link only)", "type": "main", "index": 0 }]] },
+    "Notify via Telegram (link only)": { "main": [[{ "node": "Store execution_id for resume", "type": "main", "index": 0 }]] },
+    "Store execution_id for resume": { "main": [[{ "node": "Wait for EDI Signature Callback", "type": "main", "index": 0 }]] },
+    "Wait for EDI Signature Callback": { "main": [[{ "node": "Validate EDI Callback", "type": "main", "index": 0 }]] },
+    "Validate EDI Callback":         { "main": [[{ "node": "Update Order: signed", "type": "main", "index": 0 }]] },
+    "Update Order: signed":          { "main": [[{ "node": "Notify: signature confirmed", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "tags": [{ "name": "order" }, { "name": "v2" }]
+}

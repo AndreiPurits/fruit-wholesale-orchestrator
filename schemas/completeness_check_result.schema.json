@@ -1,0 +1,36 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "completeness_check_result.schema.json",
+  "title": "CompletenessCheckResult",
+  "description": "Output of wf_completeness_check. All six conditions must pass before shipment_ready.",
+  "type": "object",
+  "required": ["case_id", "complete", "checked_at", "summary"],
+  "properties": {
+    "case_id":    { "type": "string", "format": "uuid" },
+    "complete":   { "type": "boolean" },
+    "checked_at": { "type": "string", "format": "date-time" },
+    "missing": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Human-readable list of failing conditions"
+    },
+    "blocking_docs": {
+      "type": "array",
+      "items": { "type": "string", "format": "uuid" },
+      "description": "doc_ids of expired docs blocking shipment"
+    },
+    "summary": {
+      "type": "object",
+      "properties": {
+        "order_ok":           { "type": "boolean" },
+        "driver_ok":          { "type": "boolean" },
+        "pallets_ok":         { "type": "boolean" },
+        "onec_artifacts_ok":  { "type": "boolean" },
+        "all_lines_covered":  { "type": "boolean" },
+        "no_expired_docs":    { "type": "boolean" }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

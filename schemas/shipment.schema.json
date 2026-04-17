@@ -1,0 +1,25 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "shipment.schema.json",
+  "title": "Shipment",
+  "type": "object",
+  "required": ["shipment_id", "order_id", "case_id", "status"],
+  "properties": {
+    "shipment_id":    { "type": "string", "format": "uuid" },
+    "order_id":       { "type": "string" },
+    "case_id":        { "type": "string", "format": "uuid" },
+    "status": {
+      "type": "string",
+      "enum": ["draft","waiting_for_driver","waiting_for_pallets","pending_1c","1c_created","ready","dispatched","failed"]
+    },
+    "driver_name":    { "type": ["string", "null"] },
+    "pallet_count":   { "type": ["integer", "null"], "minimum": 1 },
+    "upd_id":         { "type": ["string", "null"] },
+    "invoice_ids":    { "type": "array", "items": { "type": "string" } },
+    "transport_data": { "type": "object" },
+    "bundle_s3_path": { "type": ["string", "null"] },
+    "created_at":     { "type": "string", "format": "date-time" },
+    "updated_at":     { "type": "string", "format": "date-time" }
+  },
+  "additionalProperties": false
+}

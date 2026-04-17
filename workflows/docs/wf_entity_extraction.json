@@ -1,0 +1,115 @@
+{
+  "name": "wf_entity_extraction",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "node-ee-001",
+      "name": "Execute Workflow Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ `UPDATE fruit_orchestrator.product_docs SET status = 'extracting' WHERE doc_id = '${$json.doc_id}' RETURNING doc_id, original_s3_path, doc_type, product_sku` }}",
+        "options": {}
+      },
+      "id": "node-ee-002",
+      "name": "Set status: extracting",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.AI_EXTRACTION_API_URL }}",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            { "name": "doc_type", "value": "={{ $('Execute Workflow Trigger').item.json.doc_type }}" }
+          ]
+        },
+        "options": {
+          "retry": { "enabled": true, "maxTries": 3, "waitBetweenTries": 10000 },
+          "timeout": 60000
+        }
+      },
+      "id": "node-ee-003",
+      "name": "POST AI Extraction API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $input.item.json;\nconst score = d.confidence_score || 0;\nconst lowConfidence = score < 0.7;\n// Parse dates to DATE-only strings\nconst toDate = v => v ? v.split('T')[0] : null;\nreturn [{ json: {\n  ...d,\n  declaration_date: toDate(d.declaration_date),\n  expiry_date: toDate(d.expiry_date),\n  low_confidence: lowConfidence,\n  doc_id: $('Execute Workflow Trigger').item.json.doc_id\n}}];"
+      },
+      "id": "node-ee-004",
+      "name": "Normalize Entities",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ `INSERT INTO fruit_orchestrator.document_entities (doc_id, doc_number, permit_number, product_name, product_type, declaration_date, expiry_date, issuing_authority, confidence_score) VALUES ('${$json.doc_id}', ${$json.doc_number ? `'${$json.doc_number}'` : 'NULL'}, ${$json.permit_number ? `'${$json.permit_number}'` : 'NULL'}, ${$json.product_name ? `'${$json.product_name}'` : 'NULL'}, ${$json.product_type ? `'${$json.product_type}'` : 'NULL'}, ${$json.declaration_date ? `'${$json.declaration_date}'` : 'NULL'}, ${$json.expiry_date ? `'${$json.expiry_date}'` : 'NULL'}, ${$json.issuing_authority ? `'${$json.issuing_authority}'` : 'NULL'}, ${$json.confidence_score || 'NULL'}) ON CONFLICT (doc_id) DO UPDATE SET doc_number=EXCLUDED.doc_number, permit_number=EXCLUDED.permit_number, product_name=EXCLUDED.product_name, product_type=EXCLUDED.product_type, declaration_date=EXCLUDED.declaration_date, expiry_date=EXCLUDED.expiry_date, issuing_authority=EXCLUDED.issuing_authority, confidence_score=EXCLUDED.confidence_score, extracted_at=NOW()` }}",
+        "options": {}
+      },
+      "id": "node-ee-005",
+      "name": "Upsert document_entities",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [1120, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ `UPDATE fruit_orchestrator.product_docs SET status = 'extracted', expiry_date = ${$json.expiry_date ? `'${$json.expiry_date}'` : 'NULL'}, processed_at = NOW() WHERE doc_id = '${$json.doc_id}'` }}",
+        "options": {}
+      },
+      "id": "node-ee-006",
+      "name": "Update product_doc: extracted",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [1340, 300]
+    },
+    {
+      "parameters": {
+        "workflowId": { "__rl": true, "mode": "name", "value": "wf_doc_expiry_monitor" }
+      },
+      "id": "node-ee-007",
+      "name": "→ wf_doc_expiry_monitor (immediate)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [1560, 200]
+    },
+    {
+      "parameters": {
+        "workflowId": { "__rl": true, "mode": "name", "value": "wf_label_data_preparation" }
+      },
+      "id": "node-ee-008",
+      "name": "→ wf_label_data_preparation",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [1560, 400]
+    }
+  ],
+  "connections": {
+    "Execute Workflow Trigger":    { "main": [[{ "node": "Set status: extracting",      "type": "main", "index": 0 }]] },
+    "Set status: extracting":      { "main": [[{ "node": "POST AI Extraction API",       "type": "main", "index": 0 }]] },
+    "POST AI Extraction API":      { "main": [[{ "node": "Normalize Entities",           "type": "main", "index": 0 }]] },
+    "Normalize Entities":          { "main": [[{ "node": "Upsert document_entities",     "type": "main", "index": 0 }]] },
+    "Upsert document_entities":    { "main": [[{ "node": "Update product_doc: extracted","type": "main", "index": 0 }]] },
+    "Update product_doc: extracted":{ "main": [[
+      { "node": "→ wf_doc_expiry_monitor (immediate)", "type": "main", "index": 0 },
+      { "node": "→ wf_label_data_preparation",         "type": "main", "index": 0 }
+    ]]}
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "tags": [{ "name": "docs" }, { "name": "v2" }]
+}

@@ -1,0 +1,92 @@
+{
+  "name": "wf_tg_message_router",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "tg-message",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "node-tmr-001",
+      "name": "Webhook: tg-message",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extract chat_id and text from Telegram message update\nconst update = $input.item.json;\nconst msg = update?.message;\nif (!msg) throw new Error('Not a message update');\nconst chatId = String(msg.chat?.id || msg.from?.id || '');\nconst text = (msg.text || '').trim();\nreturn [{ json: { chat_id: chatId, text, message_id: msg.message_id, raw: update } }];"
+      },
+      "id": "node-tmr-002",
+      "name": "Extract chat_id + text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ `SELECT request_id, case_id, order_id, input_type, n8n_resume_url FROM fruit_orchestrator.manual_requests WHERE chat_id = '${$json.chat_id}' AND status = 'pending' ORDER BY created_at DESC LIMIT 1` }}",
+        "options": {}
+      },
+      "id": "node-tmr-003",
+      "name": "Find open manual_request",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [{ "value1": "={{ $json.request_id }}", "operation": "isNotEmpty" }]
+        }
+      },
+      "id": "node-tmr-004",
+      "name": "Open request found?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "workflowId": { "__rl": true, "mode": "name", "value": "wf_telegram_manual_request" }
+      },
+      "id": "node-tmr-005",
+      "name": "→ wf_telegram_manual_request (resume)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [1120, 200],
+      "notes": "Passes {request_id, value: text, resume_mode: true} to wf_telegram_manual_request"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/sendMessage' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $('Extract chat_id + text').item.json.chat_id, text: 'Нет активных запросов. Ожидайте сообщения от системы.' }) }}",
+        "options": {}
+      },
+      "id": "node-tmr-006",
+      "name": "Reply: no open requests",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1120, 420]
+    }
+  ],
+  "connections": {
+    "Webhook: tg-message":     { "main": [[{ "node": "Extract chat_id + text",    "type": "main", "index": 0 }]] },
+    "Extract chat_id + text":  { "main": [[{ "node": "Find open manual_request",  "type": "main", "index": 0 }]] },
+    "Find open manual_request":{ "main": [[{ "node": "Open request found?",       "type": "main", "index": 0 }]] },
+    "Open request found?": {
+      "main": [
+        [{ "node": "→ wf_telegram_manual_request (resume)", "type": "main", "index": 0 }],
+        [{ "node": "Reply: no open requests",               "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "active": true,
+  "settings": { "executionOrder": "v1" },
+  "tags": [{ "name": "telegram" }, { "name": "v2" }]
+}

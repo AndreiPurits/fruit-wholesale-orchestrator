@@ -1,0 +1,25 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "product_doc.schema.json",
+  "title": "ProductDoc",
+  "description": "A commodity document. Uses document_status only — no order_status values.",
+  "type": "object",
+  "required": ["doc_id", "product_sku", "doc_type", "status"],
+  "properties": {
+    "doc_id":             { "type": "string", "format": "uuid" },
+    "case_id":            { "type": ["string", "null"], "format": "uuid" },
+    "product_sku":        { "type": "string" },
+    "doc_type":           { "type": "string", "enum": ["phytosanitary_certificate","quality_cert","permit","other"] },
+    "source":             { "type": ["string", "null"], "enum": ["manual_upload","api","edi_attached", null] },
+    "original_s3_path":   { "type": ["string", "null"] },
+    "status": {
+      "type": "string",
+      "enum": ["pending_extraction","extracting","extracted","extraction_failed","expiring_soon","expired","superseded"]
+    },
+    "expiry_date":        { "type": ["string", "null"], "format": "date" },
+    "expiry_status":      { "type": "string", "enum": ["valid","expiring_soon","expired"] },
+    "uploaded_at":        { "type": "string", "format": "date-time" },
+    "processed_at":       { "type": ["string", "null"], "format": "date-time" }
+  },
+  "additionalProperties": false
+}

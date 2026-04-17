@@ -1,0 +1,20 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "case_document_link.schema.json",
+  "title": "CaseDocumentLink",
+  "description": "Explicit SKU-to-doc mapping. Answers: which product_doc covers this order_line?",
+  "type": "object",
+  "required": ["id", "case_id", "doc_id", "sku", "link_type"],
+  "properties": {
+    "id":             { "type": "string", "format": "uuid" },
+    "case_id":        { "type": "string", "format": "uuid" },
+    "order_line_id":  { "type": ["string", "null"], "format": "uuid" },
+    "doc_id":         { "type": "string", "format": "uuid" },
+    "sku":            { "type": "string" },
+    "link_type":      { "type": "string", "enum": ["phytosanitary_certificate","quality_cert","permit","other"] },
+    "is_primary":     { "type": "boolean" },
+    "manual":         { "type": "boolean" },
+    "linked_at":      { "type": "string", "format": "date-time" }
+  },
+  "additionalProperties": false
+}

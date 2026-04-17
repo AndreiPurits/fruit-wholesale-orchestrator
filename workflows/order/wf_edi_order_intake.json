@@ -1,0 +1,81 @@
+{
+  "name": "wf_edi_order_intake",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "node-eoi-001",
+      "name": "Execute Workflow Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Validate required fields\nconst d = $input.item.json;\nconst required = ['order_id','network_id','responsible_chat_id'];\nconst missing = required.filter(f => !d[f]);\nif (missing.length) throw new Error(`Missing required fields: ${missing.join(', ')}`);\nreturn [{ json: d }];"
+      },
+      "id": "node-eoi-002",
+      "name": "Validate Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO fruit_orchestrator.cases (case_type, source) VALUES ('order', 'EDI') RETURNING case_id",
+        "options": {}
+      },
+      "id": "node-eoi-003",
+      "name": "Create Case",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO fruit_orchestrator.orders (order_id, case_id, network_id, status, bid_reference, edi_doc_url, responsible_chat_id, warehouse_chat_ids, raw_edi_payload) VALUES ('{{ $('Validate Input').item.json.order_id }}', '{{ $json.case_id }}', '{{ $('Validate Input').item.json.network_id }}', 'waiting_for_signature', '{{ $('Validate Input').item.json.bid_reference }}', '{{ $('Validate Input').item.json.edi_doc_url }}', '{{ $('Validate Input').item.json.responsible_chat_id }}', ARRAY[{{ $('Validate Input').item.json.warehouse_chat_ids?.map(id => `'${id}'`).join(',') }}], '{{ JSON.stringify($('Validate Input').item.json.raw_edi_payload ?? {}) }}'::jsonb) ON CONFLICT (order_id) DO NOTHING RETURNING order_id",
+        "options": {}
+      },
+      "id": "node-eoi-004",
+      "name": "Insert Order",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "schema": "fruit_orchestrator",
+        "table": "audit_log",
+        "columns": "case_id,order_id,workflow,event,actor,payload",
+        "options": {}
+      },
+      "id": "node-eoi-005",
+      "name": "Audit Log",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [1120, 300]
+    },
+    {
+      "parameters": {
+        "workflowId": { "__rl": true, "mode": "name", "value": "wf_signature_confirmation" }
+      },
+      "id": "node-eoi-006",
+      "name": "→ wf_signature_confirmation",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [1340, 300]
+    }
+  ],
+  "connections": {
+    "Execute Workflow Trigger": { "main": [[{ "node": "Validate Input", "type": "main", "index": 0 }]] },
+    "Validate Input":           { "main": [[{ "node": "Create Case",    "type": "main", "index": 0 }]] },
+    "Create Case":              { "main": [[{ "node": "Insert Order",   "type": "main", "index": 0 }]] },
+    "Insert Order":             { "main": [[{ "node": "Audit Log",      "type": "main", "index": 0 }]] },
+    "Audit Log":                { "main": [[{ "node": "→ wf_signature_confirmation", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "tags": [{ "name": "order" }, { "name": "v2" }]
+}

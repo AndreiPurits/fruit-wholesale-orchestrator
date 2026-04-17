@@ -1,0 +1,107 @@
+{
+  "name": "wf_order_details_processing",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "node-odp-001",
+      "name": "Execute Workflow Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE fruit_orchestrator.orders SET status = 'order_details_received', updated_at = NOW() WHERE case_id = '{{ $json.case_id }}'",
+        "options": {}
+      },
+      "id": "node-odp-002",
+      "name": "Update Order Status",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Prepare order_line rows for batch insert\nconst caseId = $('Execute Workflow Trigger').item.json.case_id;\nconst orderId = $('Execute Workflow Trigger').item.json.order_id;\nconst lines = $('Execute Workflow Trigger').item.json.order_lines || [];\nreturn lines.map(line => ({\n  json: { case_id: caseId, order_id: orderId, ...line }\n}));"
+      },
+      "id": "node-odp-003",
+      "name": "Prepare Line Items",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "schema": "fruit_orchestrator",
+        "table": "order_lines",
+        "columns": "order_id,case_id,sku,product_name,quantity,unit",
+        "options": { "ignoreErrors": true }
+      },
+      "id": "node-odp-004",
+      "name": "Insert Order Lines",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO fruit_orchestrator.case_document_links (case_id, order_line_id, doc_id, sku, link_type, is_primary)\nSELECT\n  ol.case_id,\n  ol.line_id,\n  pd.doc_id,\n  pd.product_sku,\n  pd.doc_type,\n  ROW_NUMBER() OVER (PARTITION BY ol.line_id, pd.doc_type ORDER BY pd.uploaded_at DESC) = 1\nFROM fruit_orchestrator.order_lines ol\nJOIN fruit_orchestrator.product_docs pd\n  ON pd.product_sku = ol.sku\n  AND pd.status = 'extracted'\n  AND (pd.expiry_date IS NULL OR pd.expiry_date > CURRENT_DATE)\nWHERE ol.case_id = '{{ $('Execute Workflow Trigger').item.json.case_id }}'\nON CONFLICT (case_id, order_line_id, doc_id) DO NOTHING",
+        "options": {}
+      },
+      "id": "node-odp-005",
+      "name": "Auto-link Docs by SKU",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [1120, 300]
+    },
+    {
+      "parameters": {
+        "workflowId": { "__rl": true, "mode": "name", "value": "wf_warehouse_notice" }
+      },
+      "id": "node-odp-006",
+      "name": "→ wf_warehouse_notice",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [1340, 200]
+    },
+    {
+      "parameters": {
+        "workflowId": { "__rl": true, "mode": "name", "value": "wf_manual_driver_input" }
+      },
+      "id": "node-odp-007",
+      "name": "→ wf_manual_driver_input",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [1340, 320]
+    },
+    {
+      "parameters": {
+        "workflowId": { "__rl": true, "mode": "name", "value": "wf_manual_pallet_input" }
+      },
+      "id": "node-odp-008",
+      "name": "→ wf_manual_pallet_input",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [1340, 440]
+    }
+  ],
+  "connections": {
+    "Execute Workflow Trigger": { "main": [[{ "node": "Update Order Status", "type": "main", "index": 0 }]] },
+    "Update Order Status":     { "main": [[{ "node": "Prepare Line Items",   "type": "main", "index": 0 }]] },
+    "Prepare Line Items":      { "main": [[{ "node": "Insert Order Lines",   "type": "main", "index": 0 }]] },
+    "Insert Order Lines":      { "main": [[{ "node": "Auto-link Docs by SKU", "type": "main", "index": 0 }]] },
+    "Auto-link Docs by SKU":   {
+      "main": [[
+        { "node": "→ wf_warehouse_notice",    "type": "main", "index": 0 },
+        { "node": "→ wf_manual_driver_input", "type": "main", "index": 0 },
+        { "node": "→ wf_manual_pallet_input", "type": "main", "index": 0 }
+      ]]
+    }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "tags": [{ "name": "order" }, { "name": "v2" }]
+}

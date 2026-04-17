@@ -1,0 +1,81 @@
+{
+  "name": "wf_completeness_check",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "node-cc-001",
+      "name": "Execute Workflow Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT\n  o.order_id,\n  o.status AS order_status,\n  s.driver_name,\n  s.pallet_count,\n  s.upd_id,\n  s.invoice_ids,\n  (\n    SELECT COUNT(*) FROM fruit_orchestrator.v_line_doc_coverage v\n    WHERE v.case_id = o.case_id AND v.valid_label_ready_count = 0\n  ) AS uncovered_lines,\n  (\n    SELECT COUNT(*) FROM fruit_orchestrator.case_document_links cdl\n    JOIN fruit_orchestrator.product_docs pd ON pd.doc_id = cdl.doc_id\n    WHERE cdl.case_id = o.case_id AND pd.status = 'expired'\n  ) AS expired_doc_links\nFROM fruit_orchestrator.orders o\nJOIN fruit_orchestrator.shipments s ON s.order_id = o.order_id\nWHERE o.case_id = '{{ $json.case_id }}'\n  AND o.status NOT IN ('failed', 'cancelled')",
+        "options": {}
+      },
+      "id": "node-cc-002",
+      "name": "Run Completeness Query",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $input.item.json;\nconst missing = [];\nif (!d.order_id)          missing.push('order_not_found');\nif (!d.driver_name)        missing.push('driver_name');\nif (!d.pallet_count || d.pallet_count <= 0) missing.push('pallet_count');\nif (!d.upd_id)             missing.push('upd_id');\nif (!d.invoice_ids || d.invoice_ids.length === 0) missing.push('invoice_ids');\nif (Number(d.uncovered_lines) > 0) missing.push(`${d.uncovered_lines}_lines_without_valid_docs`);\nif (Number(d.expired_doc_links) > 0) missing.push('expired_docs_linked');\nconst complete = missing.length === 0;\nreturn [{ json: {\n  case_id: $('Execute Workflow Trigger').item.json.case_id,\n  complete,\n  checked_at: new Date().toISOString(),\n  missing,\n  summary: {\n    order_ok:          !!d.order_id,\n    driver_ok:         !!d.driver_name,\n    pallets_ok:        d.pallet_count > 0,\n    onec_artifacts_ok: !!d.upd_id && d.invoice_ids?.length > 0,\n    all_lines_covered: Number(d.uncovered_lines) === 0,\n    no_expired_docs:   Number(d.expired_doc_links) === 0\n  }\n}}];"
+      },
+      "id": "node-cc-003",
+      "name": "Evaluate Completeness",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [{ "value1": "={{ $json.complete }}", "value2": true }]
+        }
+      },
+      "id": "node-cc-004",
+      "name": "Complete?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "workflowId": { "__rl": true, "mode": "name", "value": "wf_final_shipment_bundle" }
+      },
+      "id": "node-cc-005",
+      "name": "→ wf_final_shipment_bundle",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [1120, 200]
+    },
+    {
+      "parameters": {
+        "workflowId": { "__rl": true, "mode": "name", "value": "wf_telegram_notify" }
+      },
+      "id": "node-cc-006",
+      "name": "Notify: missing items",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [1120, 400]
+    }
+  ],
+  "connections": {
+    "Execute Workflow Trigger": { "main": [[{ "node": "Run Completeness Query",     "type": "main", "index": 0 }]] },
+    "Run Completeness Query":   { "main": [[{ "node": "Evaluate Completeness",      "type": "main", "index": 0 }]] },
+    "Evaluate Completeness":    { "main": [[{ "node": "Complete?",                  "type": "main", "index": 0 }]] },
+    "Complete?": {
+      "main": [
+        [{ "node": "→ wf_final_shipment_bundle", "type": "main", "index": 0 }],
+        [{ "node": "Notify: missing items",       "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "tags": [{ "name": "order" }, { "name": "v2" }]
+}

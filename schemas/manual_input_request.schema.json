@@ -1,0 +1,23 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "manual_input_request.schema.json",
+  "title": "ManualInputRequest",
+  "type": "object",
+  "required": ["request_id", "case_id", "input_type", "status", "chat_id"],
+  "properties": {
+    "request_id":      { "type": "string", "format": "uuid" },
+    "case_id":         { "type": "string", "format": "uuid" },
+    "order_id":        { "type": ["string", "null"] },
+    "input_type":      { "type": "string", "enum": ["driver_name","pallet_count","warehouse_confirm"] },
+    "status":          { "type": "string", "enum": ["pending","completed","expired","cancelled"] },
+    "chat_id":         { "type": "string" },
+    "tg_message_id":   { "type": ["integer", "null"] },
+    "value":           { "type": ["string", "null"] },
+    "n8n_resume_url":  { "type": ["string", "null"], "format": "uri" },
+    "expires_at":      { "type": ["string", "null"], "format": "date-time" },
+    "reminder_sent":   { "type": "boolean" },
+    "created_at":      { "type": "string", "format": "date-time" },
+    "completed_at":    { "type": ["string", "null"], "format": "date-time" }
+  },
+  "additionalProperties": false
+}

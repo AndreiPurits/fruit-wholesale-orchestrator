@@ -1,0 +1,74 @@
+{
+  "name": "wf_label_data_preparation",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "node-ldp-001",
+      "name": "Execute Workflow Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ `SELECT pd.doc_id, pd.product_sku, pd.doc_type, de.doc_number, de.permit_number, de.product_name, de.product_type, de.declaration_date, de.expiry_date, de.issuing_authority, de.confidence_score FROM fruit_orchestrator.product_docs pd JOIN fruit_orchestrator.document_entities de ON de.doc_id = pd.doc_id WHERE pd.doc_id = '${$json.doc_id}'` }}",
+        "options": {}
+      },
+      "id": "node-ldp-002",
+      "name": "Fetch doc + entities",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $input.item.json;\nconst today = new Date().toLocaleDateString('ru-RU');\nconst fmtDate = v => v ? new Date(v).toLocaleDateString('ru-RU') : 'н/д';\nconst payload = {\n  template_id: 'fruit_cert_v1',\n  print_data: {\n    product_name:      d.product_name || d.product_sku,\n    doc_number:        d.doc_number || 'н/д',\n    permit_number:     d.permit_number || null,\n    declaration_date:  fmtDate(d.declaration_date),\n    expiry_date:       fmtDate(d.expiry_date),\n    issuing_authority: d.issuing_authority || 'н/д',\n    barcode_value:     d.doc_id,\n    print_date:        today\n  }\n};\nreturn [{ json: { ...d, sticker_payload: payload } }];"
+      },
+      "id": "node-ldp-003",
+      "name": "Build sticker_payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ZEBRA_PRINT_API_URL }}/labels",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.sticker_payload) }}",
+        "options": {
+          "retry": { "enabled": true, "maxTries": 2, "waitBetweenTries": 5000 },
+          "timeout": 10000
+        }
+      },
+      "id": "node-ldp-004",
+      "name": "POST Zebra Print API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ `UPDATE fruit_orchestrator.document_entities SET sticker_payload = '${JSON.stringify($('Build sticker_payload').item.json.sticker_payload).replace(/'/g,\"''\")}'::jsonb, label_ready = TRUE WHERE doc_id = '${$('Execute Workflow Trigger').item.json.doc_id}'` }}",
+        "options": {}
+      },
+      "id": "node-ldp-005",
+      "name": "Set label_ready = TRUE",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [1120, 300]
+    }
+  ],
+  "connections": {
+    "Execute Workflow Trigger": { "main": [[{ "node": "Fetch doc + entities",    "type": "main", "index": 0 }]] },
+    "Fetch doc + entities":     { "main": [[{ "node": "Build sticker_payload",   "type": "main", "index": 0 }]] },
+    "Build sticker_payload":    { "main": [[{ "node": "POST Zebra Print API",    "type": "main", "index": 0 }]] },
+    "POST Zebra Print API":     { "main": [[{ "node": "Set label_ready = TRUE",  "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "tags": [{ "name": "docs" }, { "name": "v2" }]
+}

@@ -1,0 +1,24 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "document_entities.schema.json",
+  "title": "DocumentEntities",
+  "type": "object",
+  "required": ["entity_id", "doc_id"],
+  "properties": {
+    "entity_id":          { "type": "string", "format": "uuid" },
+    "doc_id":             { "type": "string", "format": "uuid" },
+    "doc_number":         { "type": ["string", "null"] },
+    "permit_number":      { "type": ["string", "null"] },
+    "product_name":       { "type": ["string", "null"] },
+    "product_type":       { "type": ["string", "null"] },
+    "declaration_date":   { "type": ["string", "null"], "format": "date" },
+    "expiry_date":        { "type": ["string", "null"], "format": "date" },
+    "issuing_authority":  { "type": ["string", "null"] },
+    "confidence_score":   { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+    "sticker_payload":    { "type": ["object", "null"] },
+    "sticker_s3_path":    { "type": ["string", "null"] },
+    "label_ready":        { "type": "boolean" },
+    "extracted_at":       { "type": "string", "format": "date-time" }
+  },
+  "additionalProperties": false
+}

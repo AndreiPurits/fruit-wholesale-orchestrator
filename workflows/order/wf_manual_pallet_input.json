@@ -1,0 +1,67 @@
+{
+  "name": "wf_manual_pallet_input",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "node-mpi-001",
+      "name": "Execute Workflow Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE fruit_orchestrator.shipments SET status = 'waiting_for_pallets', updated_at = NOW() WHERE case_id = '{{ $json.case_id }}'",
+        "options": {}
+      },
+      "id": "node-mpi-002",
+      "name": "Set Shipment: waiting_for_pallets",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "workflowId": { "__rl": true, "mode": "name", "value": "wf_telegram_manual_request" }
+      },
+      "id": "node-mpi-003",
+      "name": "→ wf_telegram_manual_request",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [680, 300],
+      "notes": "Passes: {case_id, order_id, input_type:'pallet_count', chat_id, prompt, validator:'positive_integer', timeout_h:2}"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE fruit_orchestrator.shipments SET pallet_count = {{ parseInt($json.value) }}, updated_at = NOW() WHERE case_id = '{{ $('Execute Workflow Trigger').item.json.case_id }}'",
+        "options": {}
+      },
+      "id": "node-mpi-004",
+      "name": "Save pallet_count",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "workflowId": { "__rl": true, "mode": "name", "value": "wf_completeness_check" }
+      },
+      "id": "node-mpi-005",
+      "name": "→ wf_completeness_check",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [1120, 300]
+    }
+  ],
+  "connections": {
+    "Execute Workflow Trigger":          { "main": [[{ "node": "Set Shipment: waiting_for_pallets", "type": "main", "index": 0 }]] },
+    "Set Shipment: waiting_for_pallets": { "main": [[{ "node": "→ wf_telegram_manual_request",     "type": "main", "index": 0 }]] },
+    "→ wf_telegram_manual_request":      { "main": [[{ "node": "Save pallet_count",                "type": "main", "index": 0 }]] },
+    "Save pallet_count":                 { "main": [[{ "node": "→ wf_completeness_check",           "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "tags": [{ "name": "order" }, { "name": "v2" }]
+}

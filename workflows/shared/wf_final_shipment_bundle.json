@@ -1,0 +1,137 @@
+{
+  "name": "wf_final_shipment_bundle",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "node-fsb-001",
+      "name": "Execute Workflow Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "workflowId": { "__rl": true, "mode": "name", "value": "wf_completeness_check" }
+      },
+      "id": "node-fsb-002",
+      "name": "Gate: wf_completeness_check",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [{ "value1": "={{ $json.complete }}", "value2": true }]
+        }
+      },
+      "id": "node-fsb-003",
+      "name": "Complete?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ `SELECT o.order_id, o.network_id, s.driver_name, s.pallet_count, s.upd_id, s.invoice_ids, s.transport_data, s.shipment_id, json_agg(json_build_object('sku', ol.sku, 'product_name', ol.product_name, 'quantity', ol.quantity, 'unit', ol.unit, 'line_id', ol.line_id)) AS lines FROM fruit_orchestrator.orders o JOIN fruit_orchestrator.shipments s ON s.order_id = o.order_id JOIN fruit_orchestrator.order_lines ol ON ol.order_id = o.order_id WHERE o.case_id = '${$('Execute Workflow Trigger').item.json.case_id}' GROUP BY o.order_id, o.network_id, s.driver_name, s.pallet_count, s.upd_id, s.invoice_ids, s.transport_data, s.shipment_id` }}",
+        "options": {}
+      },
+      "id": "node-fsb-004",
+      "name": "Fetch full order data",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [900, 200]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ `SELECT cdl.order_line_id, pd.doc_id, pd.doc_type, de.doc_number, pd.expiry_date, de.label_ready FROM fruit_orchestrator.case_document_links cdl JOIN fruit_orchestrator.product_docs pd ON pd.doc_id = cdl.doc_id LEFT JOIN fruit_orchestrator.document_entities de ON de.doc_id = cdl.doc_id WHERE cdl.case_id = '${$('Execute Workflow Trigger').item.json.case_id}'` }}",
+        "options": {}
+      },
+      "id": "node-fsb-005",
+      "name": "Fetch linked docs per line",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [900, 380]
+    },
+    {
+      "parameters": {
+        "jsCode": "const caseId = $('Execute Workflow Trigger').item.json.case_id;\nconst orderData = $('Fetch full order data').item.json;\nconst docsData = $('Fetch linked docs per line').all().map(i => i.json);\n\nconst docsPerLine = {};\nfor (const doc of docsData) {\n  const k = doc.order_line_id;\n  if (!docsPerLine[k]) docsPerLine[k] = [];\n  docsPerLine[k].push({\n    doc_id: doc.doc_id,\n    doc_type: doc.doc_type,\n    doc_number: doc.doc_number,\n    expiry_date: doc.expiry_date,\n    label_ready: doc.label_ready\n  });\n}\n\nconst lines = (typeof orderData.lines === 'string' ? JSON.parse(orderData.lines) : orderData.lines) || [];\nconst enrichedLines = lines.map(l => ({\n  sku: l.sku,\n  product_name: l.product_name,\n  quantity: l.quantity,\n  unit: l.unit,\n  linked_docs: docsPerLine[l.line_id] || []\n}));\n\nconst bundle = {\n  case_id: caseId,\n  order_id: orderData.order_id,\n  network_id: orderData.network_id,\n  shipment: {\n    driver_name: orderData.driver_name,\n    pallet_count: orderData.pallet_count,\n    upd_id: orderData.upd_id,\n    invoice_ids: orderData.invoice_ids,\n    transport_data: orderData.transport_data || {}\n  },\n  order_lines: enrichedLines,\n  assembled_at: new Date().toISOString()\n};\n\nreturn [{ json: { bundle, case_id: caseId, shipment_id: orderData.shipment_id } }];"
+      },
+      "id": "node-fsb-006",
+      "name": "Assemble shipment_bundle",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1120, 300]
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "={{ `${$env.S3_ENDPOINT}/${$env.S3_BUCKET}/cases/${$json.case_id}/bundles/shipment_bundle.json` }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.bundle) }}",
+        "options": {}
+      },
+      "id": "node-fsb-007",
+      "name": "Upload bundle to S3",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1340, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ `UPDATE fruit_orchestrator.orders SET status = 'completed', updated_at = NOW() WHERE case_id = '${$('Execute Workflow Trigger').item.json.case_id}'; UPDATE fruit_orchestrator.shipments SET status = 'dispatched', bundle_s3_path = '${$env.S3_BUCKET}/cases/${$('Execute Workflow Trigger').item.json.case_id}/bundles/shipment_bundle.json', updated_at = NOW() WHERE case_id = '${$('Execute Workflow Trigger').item.json.case_id}'` }}",
+        "options": {}
+      },
+      "id": "node-fsb-008",
+      "name": "Update: completed + dispatched",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [1560, 300]
+    },
+    {
+      "parameters": {
+        "workflowId": { "__rl": true, "mode": "name", "value": "wf_telegram_notify" }
+      },
+      "id": "node-fsb-009",
+      "name": "→ Notify: shipment_ready",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [1780, 300]
+    },
+    {
+      "parameters": {
+        "workflowId": { "__rl": true, "mode": "name", "value": "wf_telegram_notify" }
+      },
+      "id": "node-fsb-010",
+      "name": "→ Notify: incomplete (no-op)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [900, 520]
+    }
+  ],
+  "connections": {
+    "Execute Workflow Trigger": { "main": [[{ "node": "Gate: wf_completeness_check", "type": "main", "index": 0 }]] },
+    "Gate: wf_completeness_check": { "main": [[{ "node": "Complete?", "type": "main", "index": 0 }]] },
+    "Complete?": {
+      "main": [
+        [
+          { "node": "Fetch full order data",     "type": "main", "index": 0 },
+          { "node": "Fetch linked docs per line", "type": "main", "index": 0 }
+        ],
+        [{ "node": "→ Notify: incomplete (no-op)", "type": "main", "index": 0 }]
+      ]
+    },
+    "Fetch full order data":     { "main": [[{ "node": "Assemble shipment_bundle",       "type": "main", "index": 0 }]] },
+    "Fetch linked docs per line":{ "main": [[{ "node": "Assemble shipment_bundle",       "type": "main", "index": 0 }]] },
+    "Assemble shipment_bundle":  { "main": [[{ "node": "Upload bundle to S3",            "type": "main", "index": 0 }]] },
+    "Upload bundle to S3":       { "main": [[{ "node": "Update: completed + dispatched", "type": "main", "index": 0 }]] },
+    "Update: completed + dispatched": { "main": [[{ "node": "→ Notify: shipment_ready", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "tags": [{ "name": "shared" }, { "name": "v2" }]
+}

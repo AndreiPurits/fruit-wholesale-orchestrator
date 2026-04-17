@@ -1,0 +1,153 @@
+{
+  "name": "wf_tg_callback_router",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "tg-callback",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "node-tcr-001",
+      "name": "Webhook: tg-callback",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extract callback_data from Telegram callbackQuery update\n// Format: \"{action}:{case_id}:{request_id}\"\nconst update = $input.item.json;\nconst cbData = update?.callback_query?.data || '';\nconst chatId = String(update?.callback_query?.from?.id || '');\nconst [action, caseId, requestId] = cbData.split(':');\nreturn [{ json: { action, case_id: caseId, request_id: requestId, chat_id: chatId, raw: update } }];"
+      },
+      "id": "node-tcr-002",
+      "name": "Parse callback_data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/answerCallbackQuery' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ callback_query_id: $('Webhook: tg-callback').item.json.callback_query?.id, text: '✓' }) }}",
+        "options": {}
+      },
+      "id": "node-tcr-003",
+      "name": "ACK callbackQuery",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "dataType": "string",
+        "value1": "={{ $('Parse callback_data').item.json.action }}",
+        "rules": {
+          "rules": [
+            { "value2": "sig_ack",           "output": 0 },
+            { "value2": "warehouse_confirm", "output": 1 },
+            { "value2": "doc_action_new",    "output": 2 },
+            { "value2": "doc_action_ok",     "output": 3 },
+            { "value2": "manual_retry",      "output": 4 }
+          ]
+        },
+        "fallbackOutput": 5
+      },
+      "id": "node-tcr-004",
+      "name": "Route by action",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 1,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "workflowId": { "__rl": true, "mode": "name", "value": "wf_telegram_notify" }
+      },
+      "id": "node-tcr-005",
+      "name": "sig_ack: send acknowledgement",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [1120, 100],
+      "notes": "Informational only. Does NOT change order status. Signature is confirmed only by EDI portal callback."
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ `UPDATE fruit_orchestrator.manual_requests SET status = 'completed', completed_at = NOW(), value = 'confirmed' WHERE request_id = '${$('Parse callback_data').item.json.request_id}' AND input_type = 'warehouse_confirm' AND status = 'pending'` }}",
+        "options": {}
+      },
+      "id": "node-tcr-006",
+      "name": "warehouse_confirm: complete request",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [1120, 240]
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "schema": "fruit_orchestrator",
+        "table": "audit_log",
+        "columns": "case_id,workflow,event,actor",
+        "options": {}
+      },
+      "id": "node-tcr-007",
+      "name": "Audit: warehouse_confirmed",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [1340, 240]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ `UPDATE fruit_orchestrator.manual_requests SET status = 'completed', completed_at = NOW() WHERE request_id = '${$('Parse callback_data').item.json.request_id}' AND status = 'pending'` }}",
+        "options": {}
+      },
+      "id": "node-tcr-008",
+      "name": "doc_action_ok: ack",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [1120, 380]
+    },
+    {
+      "parameters": {
+        "jsCode": "// manual_retry: pass case_id back to master for re-dispatch\nreturn [{ json: { event_type: 'manual_retry', case_id: $('Parse callback_data').item.json.case_id } }];"
+      },
+      "id": "node-tcr-009",
+      "name": "manual_retry: prepare payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1120, 480]
+    },
+    {
+      "parameters": {
+        "workflowId": { "__rl": true, "mode": "name", "value": "wf_master_order" }
+      },
+      "id": "node-tcr-010",
+      "name": "→ wf_master_order (retry)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [1340, 480]
+    }
+  ],
+  "connections": {
+    "Webhook: tg-callback":   { "main": [[{ "node": "Parse callback_data", "type": "main", "index": 0 }]] },
+    "Parse callback_data":    { "main": [[{ "node": "ACK callbackQuery",   "type": "main", "index": 0 }]] },
+    "ACK callbackQuery":      { "main": [[{ "node": "Route by action",     "type": "main", "index": 0 }]] },
+    "Route by action": {
+      "main": [
+        [{ "node": "sig_ack: send acknowledgement",   "type": "main", "index": 0 }],
+        [{ "node": "warehouse_confirm: complete request", "type": "main", "index": 0 }],
+        [],
+        [{ "node": "doc_action_ok: ack",             "type": "main", "index": 0 }],
+        [{ "node": "manual_retry: prepare payload",   "type": "main", "index": 0 }],
+        []
+      ]
+    },
+    "warehouse_confirm: complete request": { "main": [[{ "node": "Audit: warehouse_confirmed", "type": "main", "index": 0 }]] },
+    "manual_retry: prepare payload":       { "main": [[{ "node": "→ wf_master_order (retry)",  "type": "main", "index": 0 }]] }
+  },
+  "active": true,
+  "settings": { "executionOrder": "v1" },
+  "tags": [{ "name": "telegram" }, { "name": "v2" }]
+}

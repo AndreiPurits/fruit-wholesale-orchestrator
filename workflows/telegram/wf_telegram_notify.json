@@ -1,0 +1,176 @@
+{
+  "name": "wf_telegram_notify",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "node-tn-001",
+      "name": "Execute Workflow Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "dataType": "string",
+        "value1": "={{ $json.notification_type }}",
+        "rules": {
+          "rules": [
+            { "value2": "signature_required",   "output": 0 },
+            { "value2": "signature_reminder",   "output": 0 },
+            { "value2": "signature_confirmed",  "output": 1 },
+            { "value2": "warehouse_notice",     "output": 2 },
+            { "value2": "doc_expiring_soon",    "output": 3 },
+            { "value2": "doc_expired",          "output": 4 },
+            { "value2": "shipment_ready",       "output": 5 },
+            { "value2": "missing_docs_alert",   "output": 6 },
+            { "value2": "error_alert",          "output": 7 }
+          ]
+        },
+        "fallbackOutput": 7
+      },
+      "id": "node-tn-002",
+      "name": "Route by notification_type",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 1,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// signature_required / signature_reminder\nconst d = $input.item.json;\nconst caseId = d.case_id || d.template_data?.case_id;\nconst orderId = d.order_id || d.template_data?.order_id;\nconst ediUrl = d.edi_doc_url || d.template_data?.edi_doc_url;\nconst reqId = d.request_id || 'noreq';\nreturn [{ json: {\n  chat_ids: d.chat_ids || [d.responsible_chat_id || d.template_data?.responsible_chat_id],\n  text: `📋 *ТРЕБУЕТСЯ ПОДПИСЬ*\\n\\nЗаказ: \\`${orderId}\\`\\nСеть: ${d.network_id || ''}\\n\\nЭлектронная подпись на портале EDI.\\nПодписание подтвердит процесс автоматически.\\n\\n👉 ${ediUrl}`,\n  reply_markup: JSON.stringify({ inline_keyboard: [[{ text: '✉️ Понял, открываю', callback_data: `sig_ack:${caseId}:${reqId}` }]] }),\n  parse_mode: 'Markdown'\n}}];"
+      },
+      "id": "node-tn-003",
+      "name": "Template: signature_required",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [700, 100]
+    },
+    {
+      "parameters": {
+        "jsCode": "// signature_confirmed\nconst d = $input.item.json;\nreturn [{ json: {\n  chat_ids: d.chat_ids || [d.responsible_chat_id || d.template_data?.responsible_chat_id],\n  text: `✅ *Подпись подтверждена*\\n\\nЗаказ: \\`${d.order_id || d.template_data?.order_id}\\`\\nПодписант: ${d.signer_name || d.template_data?.signer_name}\\nВремя: ${new Date().toLocaleString('ru-RU')}\\nИсточник: EDI Portal\\n\\nПроцесс продолжен автоматически.`,\n  parse_mode: 'Markdown'\n}}];"
+      },
+      "id": "node-tn-004",
+      "name": "Template: signature_confirmed",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [700, 220]
+    },
+    {
+      "parameters": {
+        "jsCode": "// warehouse_notice — table of order lines\nconst d = $input.item.json;\nconst lines = d.order_lines || d.template_data?.order_lines || [];\nconst rows = lines.map(l => `${l.product_name.padEnd(22)} ${String(l.quantity).padStart(6)} ${l.unit}`).join('\\n');\nconst total = lines.reduce((s, l) => s + Number(l.quantity), 0);\nconst caseId = d.case_id;\nconst reqId = d.request_id || 'noreq';\nreturn [{ json: {\n  chat_ids: d.chat_ids || d.warehouse_chat_ids || d.template_data?.warehouse_chat_ids || [],\n  text: `📦 *ЗАЯВКА НА СБОРКУ*\\n\\nЗаказ: \\`${d.order_id}\\`\\nДата: ${new Date().toLocaleDateString('ru-RU')}\\n\\n\\`\\`\\`\\nПозиция                 Кол-во Ед.\\n${'─'.repeat(36)}\\n${rows}\\n${'─'.repeat(36)}\\nИтого: ${lines.length} позиций | ${total} кг\\n\\`\\`\\``,\n  reply_markup: JSON.stringify({ inline_keyboard: [[{ text: '✅ Принято к сборке', callback_data: `warehouse_confirm:${caseId}:${reqId}` }, { text: '⚠️ Есть вопрос', callback_data: `warehouse_question:${caseId}:${reqId}` }]] }),\n  parse_mode: 'Markdown'\n}}];"
+      },
+      "id": "node-tn-005",
+      "name": "Template: warehouse_notice",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [700, 340]
+    },
+    {
+      "parameters": {
+        "jsCode": "// doc_expiring_soon\nconst d = $input.item.json;\nconst td = d.template_data || d;\nconst daysLeft = td.expiry_date ? Math.ceil((new Date(td.expiry_date) - new Date()) / 86400000) : '?';\nreturn [{ json: {\n  chat_ids: d.chat_ids || [process.env.TELEGRAM_ADMIN_CHAT_ID],\n  text: `⚠️ *ДОКУМЕНТ ИСТЕКАЕТ ЧЕРЕЗ ${daysLeft} ДНЕЙ*\\n\\nДокумент: \\`${td.doc_number || 'N/A'}\\`\\nТип: ${td.doc_type || 'N/A'}\\nТовар: ${td.product_name || td.product_sku}\\nСрок: до ${td.expiry_date}`,\n  reply_markup: JSON.stringify({ inline_keyboard: [[{ text: '📄 Загрузить новый', callback_data: `doc_action_new:${td.case_id || ''}:${td.doc_id || ''}` }, { text: '✅ Уже в работе', callback_data: `doc_action_ok:${td.case_id || ''}:${td.doc_id || ''}` }]] }),\n  parse_mode: 'Markdown'\n}}];"
+      },
+      "id": "node-tn-006",
+      "name": "Template: doc_expiring_soon",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [700, 460]
+    },
+    {
+      "parameters": {
+        "jsCode": "// doc_expired\nconst d = $input.item.json;\nconst td = d.template_data || d;\nreturn [{ json: {\n  chat_ids: d.chat_ids || [process.env.TELEGRAM_ADMIN_CHAT_ID],\n  text: `🚨 *ДОКУМЕНТ ПРОСРОЧЕН — БЛОКИРОВКА*\\n\\nДокумент: \\`${td.doc_number || 'N/A'}\\`\\nТовар: ${td.product_name || td.product_sku} (\\`${td.product_sku}\\`)\\nИстёк: ${td.expiry_date}\\n\\n⛔ Заказы с этим SKU не могут быть завершены.\\nЗагрузите актуальный документ немедленно.`,\n  parse_mode: 'Markdown'\n}}];"
+      },
+      "id": "node-tn-007",
+      "name": "Template: doc_expired",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [700, 580]
+    },
+    {
+      "parameters": {
+        "jsCode": "// shipment_ready\nconst d = $input.item.json;\nreturn [{ json: {\n  chat_ids: d.chat_ids || [process.env.TELEGRAM_RESPONSIBLE_CHAT_ID],\n  text: `✅ *ОТГРУЗКА ГОТОВА*\\n\\nЗаказ: \\`${d.order_id}\\`\\nВодитель: ${d.driver_name}\\nПалет: ${d.pallet_count}\\nУПД: \\`${d.upd_id}\\``,\n  parse_mode: 'Markdown'\n}}];"
+      },
+      "id": "node-tn-008",
+      "name": "Template: shipment_ready",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [700, 700]
+    },
+    {
+      "parameters": {
+        "jsCode": "// error_alert — always goes to admin\nconst d = $input.item.json;\nreturn [{ json: {\n  chat_ids: [process.env.TELEGRAM_ADMIN_CHAT_ID],\n  text: `🔴 *ОШИБКА ОРКЕСТРАТОРА*\\n\\nWorkflow: \\`${d.source_workflow || d.workflow || 'unknown'}\\`\\nТип: \\`${d.error_type || 'UNKNOWN'}\\`\\nCase: \\`${d.case_id || 'n/a'}\\`\\n\\n${d.error_message || d.message || 'Нет деталей'}`,\n  parse_mode: 'Markdown'\n}}];"
+      },
+      "id": "node-tn-009",
+      "name": "Template: error_alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [700, 820]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Send to all chat_ids in the array\nconst { chat_ids, text, reply_markup, parse_mode } = $input.item.json;\nconst items = (chat_ids || []).map(chat_id => ({\n  json: { chat_id, text, reply_markup, parse_mode: parse_mode || 'Markdown' }\n}));\nif (items.length === 0) throw new Error('No chat_ids provided');\nreturn items;"
+      },
+      "id": "node-tn-010",
+      "name": "Expand to per-chat items",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [960, 460]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/sendMessage' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $json.chat_id, text: $json.text, parse_mode: $json.parse_mode, reply_markup: $json.reply_markup }) }}",
+        "options": {
+          "retry": { "enabled": true, "maxTries": 3, "waitBetweenTries": 1000 }
+        }
+      },
+      "id": "node-tn-011",
+      "name": "Send Telegram message",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1180, 460]
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "schema": "fruit_orchestrator",
+        "table": "audit_log",
+        "columns": "workflow,event,actor,payload",
+        "options": {}
+      },
+      "id": "node-tn-012",
+      "name": "Audit: tg.notification_sent",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [1400, 460]
+    }
+  ],
+  "connections": {
+    "Execute Workflow Trigger":  { "main": [[{ "node": "Route by notification_type", "type": "main", "index": 0 }]] },
+    "Route by notification_type": {
+      "main": [
+        [{ "node": "Template: signature_required",  "type": "main", "index": 0 }],
+        [{ "node": "Template: signature_confirmed", "type": "main", "index": 0 }],
+        [{ "node": "Template: warehouse_notice",    "type": "main", "index": 0 }],
+        [{ "node": "Template: doc_expiring_soon",   "type": "main", "index": 0 }],
+        [{ "node": "Template: doc_expired",         "type": "main", "index": 0 }],
+        [{ "node": "Template: shipment_ready",      "type": "main", "index": 0 }],
+        [{ "node": "Template: error_alert",         "type": "main", "index": 0 }],
+        [{ "node": "Template: error_alert",         "type": "main", "index": 0 }]
+      ]
+    },
+    "Template: signature_required":  { "main": [[{ "node": "Expand to per-chat items", "type": "main", "index": 0 }]] },
+    "Template: signature_confirmed":  { "main": [[{ "node": "Expand to per-chat items", "type": "main", "index": 0 }]] },
+    "Template: warehouse_notice":     { "main": [[{ "node": "Expand to per-chat items", "type": "main", "index": 0 }]] },
+    "Template: doc_expiring_soon":    { "main": [[{ "node": "Expand to per-chat items", "type": "main", "index": 0 }]] },
+    "Template: doc_expired":          { "main": [[{ "node": "Expand to per-chat items", "type": "main", "index": 0 }]] },
+    "Template: shipment_ready":       { "main": [[{ "node": "Expand to per-chat items", "type": "main", "index": 0 }]] },
+    "Template: error_alert":          { "main": [[{ "node": "Expand to per-chat items", "type": "main", "index": 0 }]] },
+    "Expand to per-chat items":       { "main": [[{ "node": "Send Telegram message",    "type": "main", "index": 0 }]] },
+    "Send Telegram message":          { "main": [[{ "node": "Audit: tg.notification_sent", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "tags": [{ "name": "telegram" }, { "name": "v2" }]
+}

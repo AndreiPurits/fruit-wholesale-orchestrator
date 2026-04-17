@@ -1,0 +1,116 @@
+{
+  "name": "wf_error_handler",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "node-eh-001",
+      "name": "Execute Workflow Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "schema": "fruit_orchestrator",
+        "table": "dead_letter_queue",
+        "columns": "case_id,workflow,error_type,payload,error",
+        "options": {}
+      },
+      "id": "node-eh-002",
+      "name": "Write to DLQ",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "schema": "fruit_orchestrator",
+        "table": "audit_log",
+        "columns": "case_id,order_id,workflow,event,actor,payload",
+        "options": {}
+      },
+      "id": "node-eh-003",
+      "name": "Write to audit_log",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "dataType": "string",
+        "value1": "={{ $('Execute Workflow Trigger').item.json.error_type }}",
+        "rules": {
+          "rules": [
+            { "value2": "SIGNATURE_TIMEOUT",    "output": 0 },
+            { "value2": "MANUAL_INPUT_TIMEOUT", "output": 1 },
+            { "value2": "API_UNAVAILABLE",      "output": 2 },
+            { "value2": "EXTRACTION_FAILED",    "output": 3 },
+            { "value2": "COMPLETENESS_FAILED",  "output": 4 }
+          ]
+        },
+        "fallbackOutput": 5
+      },
+      "id": "node-eh-004",
+      "name": "Route by error_type",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 1,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ `UPDATE fruit_orchestrator.orders SET status = 'failed', updated_at = NOW() WHERE case_id = '${$('Execute Workflow Trigger').item.json.case_id}'` }}",
+        "options": {}
+      },
+      "id": "node-eh-005",
+      "name": "Mark order failed (sig timeout)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [1120, 100]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ `UPDATE fruit_orchestrator.product_docs SET status = 'extraction_failed' WHERE doc_id = '${$('Execute Workflow Trigger').item.json.context?.doc_id}'` }}",
+        "options": {}
+      },
+      "id": "node-eh-006",
+      "name": "Mark doc extraction_failed",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [1120, 340]
+    },
+    {
+      "parameters": {
+        "workflowId": { "__rl": true, "mode": "name", "value": "wf_telegram_notify" }
+      },
+      "id": "node-eh-007",
+      "name": "→ Alert admin via Telegram",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [1340, 300]
+    }
+  ],
+  "connections": {
+    "Execute Workflow Trigger": { "main": [[{ "node": "Write to DLQ",        "type": "main", "index": 0 }]] },
+    "Write to DLQ":             { "main": [[{ "node": "Write to audit_log",  "type": "main", "index": 0 }]] },
+    "Write to audit_log":       { "main": [[{ "node": "Route by error_type", "type": "main", "index": 0 }]] },
+    "Route by error_type": {
+      "main": [
+        [{ "node": "Mark order failed (sig timeout)", "type": "main", "index": 0 }],
+        [],
+        [],
+        [{ "node": "Mark doc extraction_failed", "type": "main", "index": 0 }],
+        [],
+        [{ "node": "→ Alert admin via Telegram",  "type": "main", "index": 0 }]
+      ]
+    },
+    "Mark order failed (sig timeout)": { "main": [[{ "node": "→ Alert admin via Telegram", "type": "main", "index": 0 }]] },
+    "Mark doc extraction_failed":      { "main": [[{ "node": "→ Alert admin via Telegram", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "tags": [{ "name": "shared" }, { "name": "v2" }]
+}

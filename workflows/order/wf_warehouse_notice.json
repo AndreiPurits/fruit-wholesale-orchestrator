@@ -1,0 +1,53 @@
+{
+  "name": "wf_warehouse_notice",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "node-wn-001",
+      "name": "Execute Workflow Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const lines = $json.order_lines || [];\nconst rows = lines.map(l =>\n  `${l.product_name.padEnd(22)} ${String(l.quantity).padStart(6)} ${l.unit}`\n).join('\\n');\nconst total = lines.reduce((s, l) => s + Number(l.quantity), 0);\nconst table = [\n  `📦 ЗАКАЗ #${$json.order_id} | ${new Date().toLocaleDateString('ru-RU')}`,\n  '',\n  'Позиция                    Кол-во Ед.',\n  '─'.repeat(42),\n  rows,\n  '─'.repeat(42),\n  `Итого позиций: ${lines.length} | Всего: ${total} кг`\n].join('\\n');\nreturn [{ json: { table_text: table, order_id: $json.order_id, case_id: $json.case_id, warehouse_chat_ids: $json.warehouse_chat_ids } }];"
+      },
+      "id": "node-wn-002",
+      "name": "Build Warehouse Table",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "workflowId": { "__rl": true, "mode": "name", "value": "wf_telegram_notify" }
+      },
+      "id": "node-wn-003",
+      "name": "→ Send to Warehouse chats",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE fruit_orchestrator.orders SET status = 'sent_to_warehouse', updated_at = NOW() WHERE case_id = '{{ $('Execute Workflow Trigger').item.json.case_id }}'",
+        "options": {}
+      },
+      "id": "node-wn-004",
+      "name": "Update Status: sent_to_warehouse",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [900, 300]
+    }
+  ],
+  "connections": {
+    "Execute Workflow Trigger":      { "main": [[{ "node": "Build Warehouse Table",         "type": "main", "index": 0 }]] },
+    "Build Warehouse Table":         { "main": [[{ "node": "→ Send to Warehouse chats",     "type": "main", "index": 0 }]] },
+    "→ Send to Warehouse chats":     { "main": [[{ "node": "Update Status: sent_to_warehouse", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "tags": [{ "name": "order" }, { "name": "v2" }]
+}

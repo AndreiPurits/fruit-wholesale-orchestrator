@@ -1,0 +1,18 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "order_line.schema.json",
+  "title": "OrderLine",
+  "type": "object",
+  "required": ["line_id", "order_id", "case_id", "sku", "product_name", "quantity", "unit"],
+  "properties": {
+    "line_id":       { "type": "string", "format": "uuid" },
+    "order_id":      { "type": "string" },
+    "case_id":       { "type": "string", "format": "uuid" },
+    "sku":           { "type": "string" },
+    "product_name":  { "type": "string" },
+    "quantity":      { "type": "number", "exclusiveMinimum": 0 },
+    "unit":          { "type": "string" },
+    "created_at":    { "type": "string", "format": "date-time" }
+  },
+  "additionalProperties": false
+}

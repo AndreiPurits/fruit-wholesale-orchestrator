@@ -1,0 +1,120 @@
+{
+  "name": "wf_master_order",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "order-event",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "node-wmo-001",
+      "name": "Webhook: order-event",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT id FROM audit_log WHERE order_id = '{{ $json.order_id }}' AND event = 'wf_edi_order_intake.completed' LIMIT 1",
+        "options": {}
+      },
+      "id": "node-wmo-002",
+      "name": "Idempotency Check",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "dataType": "string",
+        "value1": "={{ $json.event_type }}",
+        "rules": {
+          "rules": [
+            { "value2": "edi_order_received",     "output": 0 },
+            { "value2": "signature_completed",    "output": 1 },
+            { "value2": "order_details_received", "output": 2 },
+            { "value2": "warehouse_confirmed",    "output": 3 },
+            { "value2": "manual_retry",           "output": 4 }
+          ]
+        }
+      },
+      "id": "node-wmo-003",
+      "name": "Route by event_type",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 1,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "workflowId": { "__rl": true, "mode": "name", "value": "wf_edi_order_intake" }
+      },
+      "id": "node-wmo-004",
+      "name": "→ wf_edi_order_intake",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [900, 160]
+    },
+    {
+      "parameters": {
+        "workflowId": { "__rl": true, "mode": "name", "value": "wf_signature_confirmation" }
+      },
+      "id": "node-wmo-005",
+      "name": "→ wf_signature_confirmation",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [900, 260]
+    },
+    {
+      "parameters": {
+        "workflowId": { "__rl": true, "mode": "name", "value": "wf_order_details_processing" }
+      },
+      "id": "node-wmo-006",
+      "name": "→ wf_order_details_processing",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [900, 360]
+    },
+    {
+      "parameters": {
+        "workflowId": { "__rl": true, "mode": "name", "value": "wf_1c_preparation" }
+      },
+      "id": "node-wmo-007",
+      "name": "→ wf_1c_preparation",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [900, 460]
+    },
+    {
+      "parameters": {
+        "jsCode": "// manual_retry: read last_checkpoint from cases table\n// re-dispatch to appropriate sub-workflow\nconst caseId = $input.item.json.case_id;\nreturn [{ json: { case_id: caseId, retry: true } }];"
+      },
+      "id": "node-wmo-008",
+      "name": "Retry Handler",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [900, 560]
+    }
+  ],
+  "connections": {
+    "Webhook: order-event": {
+      "main": [[{ "node": "Idempotency Check", "type": "main", "index": 0 }]]
+    },
+    "Idempotency Check": {
+      "main": [[{ "node": "Route by event_type", "type": "main", "index": 0 }]]
+    },
+    "Route by event_type": {
+      "main": [
+        [{ "node": "→ wf_edi_order_intake",          "type": "main", "index": 0 }],
+        [{ "node": "→ wf_signature_confirmation",    "type": "main", "index": 0 }],
+        [{ "node": "→ wf_order_details_processing",  "type": "main", "index": 0 }],
+        [{ "node": "→ wf_1c_preparation",            "type": "main", "index": 0 }],
+        [{ "node": "Retry Handler",                   "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "active": true,
+  "settings": { "executionOrder": "v1" },
+  "tags": [{ "name": "master" }, { "name": "v2" }]
+}

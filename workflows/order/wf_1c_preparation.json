@@ -1,0 +1,90 @@
+{
+  "name": "wf_1c_preparation",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "node-1cp-001",
+      "name": "Execute Workflow Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT o.order_id, o.network_id, o.raw_edi_payload, s.driver_name, s.pallet_count, s.shipment_id FROM fruit_orchestrator.orders o JOIN fruit_orchestrator.shipments s ON s.order_id = o.order_id WHERE o.case_id = '{{ $json.case_id }}'",
+        "options": {}
+      },
+      "id": "node-1cp-002",
+      "name": "Get Order + Shipment",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ONEC_API_BASE_URL }}/orders",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "X-Idempotency-Key", "value": "={{ $('Execute Workflow Trigger').item.json.case_id }}-1c-create" }]
+        },
+        "sendBody": true,
+        "options": { "retry": { "enabled": true, "maxTries": 5 } }
+      },
+      "id": "node-1cp-003",
+      "name": "POST /1c/orders",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ONEC_API_BASE_URL }}/orders/{{ $json.id }}/upd",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "X-Idempotency-Key", "value": "={{ $('Execute Workflow Trigger').item.json.case_id }}-1c-upd" }]
+        },
+        "options": { "retry": { "enabled": true, "maxTries": 5 } }
+      },
+      "id": "node-1cp-004",
+      "name": "POST /1c/orders/{id}/upd",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE fruit_orchestrator.shipments SET upd_id = '{{ $json.upd_id }}', invoice_ids = ARRAY{{ JSON.stringify($json.invoice_ids || []) }}::text[], status = '1c_created', updated_at = NOW() WHERE case_id = '{{ $('Execute Workflow Trigger').item.json.case_id }}'",
+        "options": {}
+      },
+      "id": "node-1cp-005",
+      "name": "Save 1C Artifacts",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [1120, 300]
+    },
+    {
+      "parameters": {
+        "workflowId": { "__rl": true, "mode": "name", "value": "wf_completeness_check" }
+      },
+      "id": "node-1cp-006",
+      "name": "→ wf_completeness_check",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [1340, 300]
+    }
+  ],
+  "connections": {
+    "Execute Workflow Trigger":  { "main": [[{ "node": "Get Order + Shipment",   "type": "main", "index": 0 }]] },
+    "Get Order + Shipment":      { "main": [[{ "node": "POST /1c/orders",         "type": "main", "index": 0 }]] },
+    "POST /1c/orders":           { "main": [[{ "node": "POST /1c/orders/{id}/upd","type": "main", "index": 0 }]] },
+    "POST /1c/orders/{id}/upd":  { "main": [[{ "node": "Save 1C Artifacts",       "type": "main", "index": 0 }]] },
+    "Save 1C Artifacts":         { "main": [[{ "node": "→ wf_completeness_check", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "tags": [{ "name": "order" }, { "name": "v2" }]
+}

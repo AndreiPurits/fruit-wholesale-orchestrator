@@ -1,0 +1,36 @@
+{
+  "name": "wf_master_docs",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "doc-upload",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "node-wmd-001",
+      "name": "Webhook: doc-upload",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "workflowId": { "__rl": true, "mode": "name", "value": "wf_product_docs_ingest" }
+      },
+      "id": "node-wmd-002",
+      "name": "→ wf_product_docs_ingest",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [460, 300]
+    }
+  ],
+  "connections": {
+    "Webhook: doc-upload": {
+      "main": [[{ "node": "→ wf_product_docs_ingest", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": true,
+  "settings": { "executionOrder": "v1" },
+  "tags": [{ "name": "master" }, { "name": "v2" }]
+}

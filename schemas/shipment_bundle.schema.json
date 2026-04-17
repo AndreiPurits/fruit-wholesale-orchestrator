@@ -1,0 +1,51 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "shipment_bundle.schema.json",
+  "title": "ShipmentBundle",
+  "description": "Final assembled shipment artifact stored in S3.",
+  "type": "object",
+  "required": ["case_id", "order_id", "network_id", "shipment", "order_lines", "assembled_at"],
+  "properties": {
+    "case_id":      { "type": "string", "format": "uuid" },
+    "order_id":     { "type": "string" },
+    "network_id":   { "type": "string" },
+    "shipment": {
+      "type": "object",
+      "properties": {
+        "driver_name":    { "type": "string" },
+        "pallet_count":   { "type": "integer", "minimum": 1 },
+        "upd_id":         { "type": "string" },
+        "invoice_ids":    { "type": "array", "items": { "type": "string" } },
+        "transport_data": { "type": "object" }
+      }
+    },
+    "order_lines": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "sku":          { "type": "string" },
+          "product_name": { "type": "string" },
+          "quantity":     { "type": "number" },
+          "unit":         { "type": "string" },
+          "linked_docs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "doc_id":       { "type": "string", "format": "uuid" },
+                "doc_type":     { "type": "string" },
+                "doc_number":   { "type": "string" },
+                "expiry_date":  { "type": "string" },
+                "label_ready":  { "type": "boolean" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "assembled_at":      { "type": "string", "format": "date-time" },
+    "bundle_s3_path":    { "type": "string" }
+  },
+  "additionalProperties": false
+}

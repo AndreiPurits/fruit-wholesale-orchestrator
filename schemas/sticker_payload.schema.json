@@ -1,0 +1,26 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "sticker_payload.schema.json",
+  "title": "StickerPayload",
+  "type": "object",
+  "required": ["template_id", "print_data"],
+  "properties": {
+    "template_id": { "type": "string" },
+    "print_data": {
+      "type": "object",
+      "required": ["product_name", "doc_number", "expiry_date", "barcode_value", "print_date"],
+      "properties": {
+        "product_name":      { "type": "string" },
+        "doc_number":        { "type": "string" },
+        "permit_number":     { "type": ["string", "null"] },
+        "declaration_date":  { "type": ["string", "null"] },
+        "expiry_date":       { "type": "string" },
+        "issuing_authority": { "type": ["string", "null"] },
+        "barcode_value":     { "type": "string" },
+        "print_date":        { "type": "string" }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

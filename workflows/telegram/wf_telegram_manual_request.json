@@ -1,0 +1,150 @@
+{
+  "name": "wf_telegram_manual_request",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "node-tmreq-001",
+      "name": "Execute Workflow Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [{ "value1": "={{ $json.resume_mode === true }}", "value2": true }]
+        }
+      },
+      "id": "node-tmreq-002",
+      "name": "Resume mode?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// RESUME MODE: validate the value submitted by user\nconst d = $input.item.json;\nconst inputType = d.input_type;\nconst value = (d.value || '').trim();\n\nlet valid = false;\nlet hint = '';\n\nif (inputType === 'driver_name') {\n  // Cyrillic full name: min 2 words, only cyrillic + spaces\n  valid = /^[А-ЯЁа-яё]+[\\s][А-ЯЁа-яё]+([\\s][А-ЯЁа-яё]+)?$/.test(value);\n  hint = 'Формат: Иванов Иван Иванович (только кириллица, минимум 2 слова)';\n} else if (inputType === 'pallet_count') {\n  const n = parseInt(value, 10);\n  valid = /^\\d+$/.test(value) && n > 0;\n  hint = 'Введите целое положительное число';\n} else {\n  valid = value.length > 0;\n}\n\nreturn [{ json: { ...d, validated: valid, validation_hint: hint, value } }];"
+      },
+      "id": "node-tmreq-003",
+      "name": "Validate input value",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [700, 180]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [{ "value1": "={{ $json.validated }}", "value2": true }]
+        }
+      },
+      "id": "node-tmreq-004",
+      "name": "Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [920, 180]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ `UPDATE fruit_orchestrator.manual_requests SET status = 'completed', value = '${$json.value.replace(/'/g,\"''\")}', completed_at = NOW() WHERE request_id = '${$json.request_id}'` }}",
+        "options": {}
+      },
+      "id": "node-tmreq-005",
+      "name": "Mark request completed",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [1140, 100]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/sendMessage' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $json.chat_id, text: `✅ Принято: *${$json.value}*`, parse_mode: 'Markdown' }) }}",
+        "options": {}
+      },
+      "id": "node-tmreq-006",
+      "name": "Confirm to user",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1360, 100]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/sendMessage' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $json.chat_id, text: `❌ Неверный формат.\\n${$json.validation_hint}\\n\\nПопробуйте снова:` }) }}",
+        "options": {}
+      },
+      "id": "node-tmreq-007",
+      "name": "Ask again (invalid input)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1140, 280]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ `INSERT INTO fruit_orchestrator.manual_requests (case_id, order_id, input_type, chat_id, expires_at) VALUES ('${$json.case_id}', '${$json.order_id || null}', '${$json.input_type}', '${$json.chat_id}', NOW() + INTERVAL '${$json.timeout_h || 2} hours') RETURNING request_id, expires_at` }}",
+        "options": {}
+      },
+      "id": "node-tmreq-008",
+      "name": "CREATE: Insert manual_request",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [700, 420]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/sendMessage' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $('Execute Workflow Trigger').item.json.chat_id, text: $('Execute Workflow Trigger').item.json.prompt }) }}",
+        "options": {}
+      },
+      "id": "node-tmreq-009",
+      "name": "Send prompt to user",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [920, 420]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ `UPDATE fruit_orchestrator.manual_requests SET tg_message_id = ${$json.result?.message_id || 'NULL'} WHERE request_id = '${$('CREATE: Insert manual_request').item.json.request_id}'` }}",
+        "options": {}
+      },
+      "id": "node-tmreq-010",
+      "name": "Store tg_message_id",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [1140, 420]
+    }
+  ],
+  "connections": {
+    "Execute Workflow Trigger": { "main": [[{ "node": "Resume mode?", "type": "main", "index": 0 }]] },
+    "Resume mode?": {
+      "main": [
+        [{ "node": "Validate input value",    "type": "main", "index": 0 }],
+        [{ "node": "CREATE: Insert manual_request", "type": "main", "index": 0 }]
+      ]
+    },
+    "Validate input value": { "main": [[{ "node": "Valid?", "type": "main", "index": 0 }]] },
+    "Valid?": {
+      "main": [
+        [{ "node": "Mark request completed",   "type": "main", "index": 0 }],
+        [{ "node": "Ask again (invalid input)", "type": "main", "index": 0 }]
+      ]
+    },
+    "Mark request completed":         { "main": [[{ "node": "Confirm to user",     "type": "main", "index": 0 }]] },
+    "CREATE: Insert manual_request":  { "main": [[{ "node": "Send prompt to user", "type": "main", "index": 0 }]] },
+    "Send prompt to user":            { "main": [[{ "node": "Store tg_message_id", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "tags": [{ "name": "telegram" }, { "name": "v2" }]
+}
