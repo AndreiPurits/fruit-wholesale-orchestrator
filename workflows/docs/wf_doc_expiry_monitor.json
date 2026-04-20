@@ -44,7 +44,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const today = new Date();\nconst soon = new Date(today);\nsoon.setDate(soon.getDate() + 14);\nconst expiryDate = $json.expiry_date ? new Date($json.expiry_date) : null;\nlet newStatus = 'valid';\nlet notification = null;\nif (expiryDate) {\n  if (expiryDate < today) {\n    newStatus = 'expired';\n    notification = 'doc_expired';\n  } else if (expiryDate <= soon) {\n    newStatus = 'expiring_soon';\n    notification = 'doc_expiring_soon';\n  }\n}\nreturn [{ json: { ...$json, new_expiry_status: newStatus, notification_type: notification } }];"
+        "jsCode": "const today = new Date();\nconst soon = new Date(today);\nsoon.setDate(soon.getDate() + 10);\nconst expiryDate = $json.expiry_date ? new Date($json.expiry_date) : null;\nlet newStatus = 'valid';\nlet notification = null;\nif (expiryDate) {\n  if (expiryDate < today) {\n    newStatus = 'expired';\n    notification = 'doc_expired';\n  } else if (expiryDate <= soon) {\n    newStatus = 'expiring_soon';\n    notification = 'doc_expiring_soon';\n  }\n}\nreturn [{ json: { ...$json, new_expiry_status: newStatus, notification_type: notification } }];"
       },
       "id": "node-dem-005",
       "name": "Classify expiry",

@@ -1,0 +1,94 @@
+{
+  "name": "wf_mandatory_doc_check",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "node-mdc-001",
+      "name": "Execute Workflow Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT mdr.sku, mdr.doc_type, mdr.notes,\n  CASE WHEN EXISTS (\n    SELECT 1 FROM fruit_orchestrator.case_document_links cdl\n    JOIN fruit_orchestrator.product_docs pd ON pd.doc_id = cdl.doc_id\n    JOIN fruit_orchestrator.order_lines ol ON ol.line_id = cdl.order_line_id\n    WHERE cdl.case_id = '{{ $json.case_id }}'\n      AND ol.sku = mdr.sku\n      AND cdl.link_type = mdr.doc_type\n      AND pd.status NOT IN ('expired','superseded')\n      AND (pd.expiry_date IS NULL OR pd.expiry_date > CURRENT_DATE)\n  ) THEN TRUE ELSE FALSE END AS is_covered\nFROM fruit_orchestrator.mandatory_doc_requirements mdr\nWHERE mdr.network_id = '{{ $json.network_id }}'\n  AND mdr.is_required = TRUE",
+        "options": {}
+      },
+      "id": "node-mdc-002",
+      "name": "Query Missing Mandatory Docs",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all();\nconst missing = rows.filter(r => !r.json.is_covered).map(r => ({\n  sku: r.json.sku,\n  doc_type: r.json.doc_type,\n  notes: r.json.notes\n}));\nconst caseId = $('Execute Workflow Trigger').item.json.case_id;\nconst networkId = $('Execute Workflow Trigger').item.json.network_id;\nconst responsibleChatId = $('Execute Workflow Trigger').item.json.responsible_chat_id;\nreturn [{ json: { case_id: caseId, network_id: networkId, missing, has_missing: missing.length > 0, responsible_chat_id: responsibleChatId } }];"
+      },
+      "id": "node-mdc-003",
+      "name": "Evaluate Coverage",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [{ "value1": "={{ $json.has_missing }}", "value2": true }]
+        }
+      },
+      "id": "node-mdc-004",
+      "name": "Has missing docs?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $input.item.json;\nconst list = d.missing.map(m => `• ${m.sku} — ${m.doc_type}${m.notes ? ' (' + m.notes + ')' : ''}`).join('\\n');\nreturn [{ json: {\n  notification_type: 'mandatory_docs_missing',\n  chat_ids: [d.responsible_chat_id],\n  case_id:  d.case_id,\n  network_id: d.network_id,\n  text: `⚠️ Отсутствуют обязательные документы для сети *${d.network_id}*:\\n${list}\\n\\nЗагрузите документы через /doc-upload или напишите в поддержку.`\n} }];"
+      },
+      "id": "node-mdc-005",
+      "name": "Build Alert Message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1120, 200]
+    },
+    {
+      "parameters": {
+        "workflowId": { "__rl": true, "mode": "name", "value": "wf_telegram_notify" }
+      },
+      "id": "node-mdc-006",
+      "name": "→ wf_telegram_notify",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [1340, 200]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO fruit_orchestrator.audit_log (case_id, workflow, event, actor, payload) VALUES ('{{ $('Execute Workflow Trigger').item.json.case_id }}', 'wf_mandatory_doc_check', 'mandatory_docs_ok', 'system', '{}'::jsonb)",
+        "options": {}
+      },
+      "id": "node-mdc-007",
+      "name": "Audit: all docs covered",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [1120, 420]
+    }
+  ],
+  "connections": {
+    "Execute Workflow Trigger":  { "main": [[{ "node": "Query Missing Mandatory Docs", "type": "main", "index": 0 }]] },
+    "Query Missing Mandatory Docs": { "main": [[{ "node": "Evaluate Coverage", "type": "main", "index": 0 }]] },
+    "Evaluate Coverage":         { "main": [[{ "node": "Has missing docs?", "type": "main", "index": 0 }]] },
+    "Has missing docs?": {
+      "main": [
+        [{ "node": "Build Alert Message",   "type": "main", "index": 0 }],
+        [{ "node": "Audit: all docs covered", "type": "main", "index": 0 }]
+      ]
+    },
+    "Build Alert Message":       { "main": [[{ "node": "→ wf_telegram_notify", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "tags": [{ "name": "docs" }, { "name": "order" }, { "name": "v3" }]
+}

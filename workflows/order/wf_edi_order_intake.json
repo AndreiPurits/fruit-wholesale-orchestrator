@@ -34,14 +34,56 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "INSERT INTO fruit_orchestrator.orders (order_id, case_id, network_id, status, bid_reference, edi_doc_url, responsible_chat_id, warehouse_chat_ids, raw_edi_payload) VALUES ('{{ $('Validate Input').item.json.order_id }}', '{{ $json.case_id }}', '{{ $('Validate Input').item.json.network_id }}', 'waiting_for_signature', '{{ $('Validate Input').item.json.bid_reference }}', '{{ $('Validate Input').item.json.edi_doc_url }}', '{{ $('Validate Input').item.json.responsible_chat_id }}', ARRAY[{{ $('Validate Input').item.json.warehouse_chat_ids?.map(id => `'${id}'`).join(',') }}], '{{ JSON.stringify($('Validate Input').item.json.raw_edi_payload ?? {}) }}'::jsonb) ON CONFLICT (order_id) DO NOTHING RETURNING order_id",
+        "query": "INSERT INTO fruit_orchestrator.orders (order_id, case_id, network_id, status, bid_reference, edi_doc_url, responsible_chat_id, warehouse_chat_ids, raw_edi_payload) VALUES ('{{ $('Validate Input').item.json.order_id }}', '{{ $json.case_id }}', '{{ $('Validate Input').item.json.network_id }}', 'bidding', '{{ $('Validate Input').item.json.bid_reference }}', '{{ $('Validate Input').item.json.edi_doc_url }}', '{{ $('Validate Input').item.json.responsible_chat_id }}', ARRAY[{{ $('Validate Input').item.json.warehouse_chat_ids?.map(id => `'${id}'`).join(',') }}], '{{ JSON.stringify($('Validate Input').item.json.raw_edi_payload ?? {}) }}'::jsonb) ON CONFLICT (order_id) DO NOTHING RETURNING order_id, case_id",
         "options": {}
       },
       "id": "node-eoi-004",
-      "name": "Insert Order",
+      "name": "Insert Order (status: bidding)",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2,
       "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.EDI_API_BASE_URL }}/orders/{{ $('Validate Input').item.json.order_id }}/confirm-changes",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-API-Key",         "value": "={{ $env.EDI_API_KEY }}" },
+            { "name": "X-Idempotency-Key", "value": "={{ $('Create Case').item.json.case_id }}-edi-confirm" }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            { "name": "order_id", "value": "={{ $('Validate Input').item.json.order_id }}" },
+            { "name": "action",   "value": "auto_confirm" }
+          ]
+        },
+        "options": {
+          "retry": { "enabled": true, "maxTries": 3 },
+          "response": { "response": { "neverError": true } }
+        }
+      },
+      "id": "node-eoi-005",
+      "name": "EDI: Auto-confirm partner changes",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1120, 300],
+      "notes": "Automatically confirms the counter-party's changes in EDI. neverError=true so a non-200 response doesn't abort the flow (EDI may not support this endpoint in all deployments)."
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE fruit_orchestrator.orders SET status = 'waiting_for_signature', updated_at = NOW() WHERE order_id = '{{ $('Validate Input').item.json.order_id }}'",
+        "options": {}
+      },
+      "id": "node-eoi-006",
+      "name": "Update Status: waiting_for_signature",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [1340, 300]
     },
     {
       "parameters": {
@@ -51,31 +93,33 @@
         "columns": "case_id,order_id,workflow,event,actor,payload",
         "options": {}
       },
-      "id": "node-eoi-005",
+      "id": "node-eoi-007",
       "name": "Audit Log",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2,
-      "position": [1120, 300]
+      "position": [1560, 300]
     },
     {
       "parameters": {
         "workflowId": { "__rl": true, "mode": "name", "value": "wf_signature_confirmation" }
       },
-      "id": "node-eoi-006",
+      "id": "node-eoi-008",
       "name": "→ wf_signature_confirmation",
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1,
-      "position": [1340, 300]
+      "position": [1780, 300]
     }
   ],
   "connections": {
-    "Execute Workflow Trigger": { "main": [[{ "node": "Validate Input", "type": "main", "index": 0 }]] },
-    "Validate Input":           { "main": [[{ "node": "Create Case",    "type": "main", "index": 0 }]] },
-    "Create Case":              { "main": [[{ "node": "Insert Order",   "type": "main", "index": 0 }]] },
-    "Insert Order":             { "main": [[{ "node": "Audit Log",      "type": "main", "index": 0 }]] },
-    "Audit Log":                { "main": [[{ "node": "→ wf_signature_confirmation", "type": "main", "index": 0 }]] }
+    "Execute Workflow Trigger":             { "main": [[{ "node": "Validate Input",                      "type": "main", "index": 0 }]] },
+    "Validate Input":                       { "main": [[{ "node": "Create Case",                         "type": "main", "index": 0 }]] },
+    "Create Case":                          { "main": [[{ "node": "Insert Order (status: bidding)",      "type": "main", "index": 0 }]] },
+    "Insert Order (status: bidding)":       { "main": [[{ "node": "EDI: Auto-confirm partner changes",  "type": "main", "index": 0 }]] },
+    "EDI: Auto-confirm partner changes":    { "main": [[{ "node": "Update Status: waiting_for_signature","type": "main", "index": 0 }]] },
+    "Update Status: waiting_for_signature": { "main": [[{ "node": "Audit Log",                          "type": "main", "index": 0 }]] },
+    "Audit Log":                            { "main": [[{ "node": "→ wf_signature_confirmation",        "type": "main", "index": 0 }]] }
   },
   "active": false,
   "settings": { "executionOrder": "v1" },
-  "tags": [{ "name": "order" }, { "name": "v2" }]
+  "tags": [{ "name": "order" }, { "name": "v3" }]
 }

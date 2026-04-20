@@ -2,17 +2,27 @@
 
 ## Prerequisites
 
-| Tool | Minimum version |
-|------|----------------|
-| Docker | 24.x |
+### Linux / macOS
+
+| Tool           | Minimum version               |
+| -------------- | ----------------------------- |
+| Docker         | 24.x                          |
 | Docker Compose | v2.x (plugin, not standalone) |
-| bash | 3.2+ (macOS default) |
-| curl | any |
-| python3 | 3.8+ (used in scripts) |
+| bash           | 3.2+ (macOS default)          |
+| curl           | any                           |
+| python3        | 3.8+ (used in import scripts) |
+
+### Windows
+
+| Tool              | Minimum version                        |
+| ----------------- | -------------------------------------- |
+| Docker Desktop    | 4.x (includes compose v2)              |
+| PowerShell        | 5.1+ (Windows 10/11 built-in) or pwsh 7 |
+| Windows 10/11     | 64-bit, with WSL2 backend recommended  |
 
 ---
 
-## First-time startup (new machine)
+## First-time startup — Linux / macOS
 
 ```bash
 git clone https://github.com/AndreiPurits/fruit-wholesale-orchestrator.git
@@ -20,13 +30,36 @@ cd fruit-wholesale-orchestrator
 
 # 1. Copy and configure environment
 cp .env.example .env
-# Edit .env: set Telegram tokens, change default passwords
+# Edit .env: set Telegram tokens, change default passwords,
+#            set GSHEET_SPREADSHEET_ID + GSHEET_REGISTRY_SHEET
 
-# 2. Run bootstrap (builds mocks, runs migrations, imports workflows)
+# 2. Run bootstrap
 bash scripts/bootstrap.sh
 ```
 
+---
+
+## First-time startup — Windows
+
+```powershell
+git clone https://github.com/AndreiPurits/fruit-wholesale-orchestrator.git
+cd fruit-wholesale-orchestrator
+
+# 1. Copy and configure environment
+Copy-Item .env.example .env
+# Edit .env in Notepad or VS Code
+
+# 2. Run bootstrap
+.\scripts\bootstrap.ps1
+```
+
+> **Execution Policy**: if PowerShell blocks the script, run once:
+> ```powershell
+> Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
+> ```
+
 Bootstrap performs in order:
+
 1. Checks docker and docker compose
 2. Copies `.env.example` → `.env` if missing
 3. Builds mock service Docker images
@@ -57,22 +90,25 @@ docker compose logs -f mock-1c
 
 ## Service URLs (local)
 
-| Service | URL | Credentials |
-|---------|-----|-------------|
-| n8n UI | http://localhost:5678 | `N8N_BASIC_AUTH_USER` / `N8N_BASIC_AUTH_PASSWORD` from `.env` |
-| MinIO Console | http://localhost:9001 | `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` from `.env` |
-| mock-1c | http://localhost:3001 | none |
-| mock-ai-extraction | http://localhost:3002 | none |
-| mock-zebra | http://localhost:3003 | none |
-| PostgreSQL | localhost:5432 | `POSTGRES_USER` / `POSTGRES_PASSWORD` from `.env` |
+| Service            | URL                        | Credentials                                                    |
+| ------------------ | -------------------------- | -------------------------------------------------------------- |
+| n8n UI             | http://localhost:5678      | `N8N_BASIC_AUTH_USER` / `N8N_BASIC_AUTH_PASSWORD` from `.env` |
+| MinIO Console      | http://localhost:9001      | `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` from `.env`         |
+| mock-1c            | http://localhost:3001      | none                                                           |
+| mock-ai-extraction | http://localhost:3002      | none                                                           |
+| mock-zebra         | http://localhost:3003      | none                                                           |
+| PostgreSQL         | localhost:5432             | `POSTGRES_USER` / `POSTGRES_PASSWORD` from `.env`             |
 
 ---
 
 ## Importing workflows
 
 ```bash
-# Import all workflows from repo into n8n
+# Linux/macOS
 bash scripts/import-workflows.sh
+
+# Windows
+.\scripts\import-workflows.ps1
 ```
 
 - Creates new workflows if they do not exist in n8n
@@ -84,11 +120,14 @@ bash scripts/import-workflows.sh
 ## Exporting workflows
 
 ```bash
-# Export all workflows from n8n back to repo files
+# Linux/macOS
 bash scripts/export-workflows.sh
+
+# Windows
+.\scripts\export-workflows.ps1
 ```
 
-- Exports each workflow to its registered path in `WORKFLOW_PATHS`
+- Exports each workflow to its registered path
 - Unknown workflows go to `workflows/unclassified/`
 - Always commit exported changes before deploying
 
@@ -97,11 +136,17 @@ bash scripts/export-workflows.sh
 ## Running migrations manually
 
 ```bash
-# Run a specific migration
+# Linux/macOS
 docker compose exec -T postgres psql \
-  -U "$POSTGRES_USER" \
+  -U "$POSTGRES_USER" -d postgres \
   -v ON_ERROR_STOP=1 \
   < database/migrations/001_create_enums.sql
+```
+
+```powershell
+# Windows
+Get-Content database\migrations\001_create_enums.sql | docker compose exec -T postgres psql `
+  -U $env:POSTGRES_USER -d postgres -v ON_ERROR_STOP=1
 ```
 
 ---
@@ -109,11 +154,14 @@ docker compose exec -T postgres psql \
 ## Seeding test data
 
 ```bash
+# Linux/macOS
 SEED_TEST_DATA=true bash scripts/bootstrap.sh
-# or manually:
-docker compose exec -T postgres psql \
-  -U "$POSTGRES_USER" \
-  < database/seeds/test_case_order.sql
+```
+
+```powershell
+# Windows — set env var before running
+$env:SEED_TEST_DATA = 'true'
+.\scripts\bootstrap.ps1
 ```
 
 ---
@@ -134,29 +182,59 @@ AI_EXTRACTION_API_URL_REAL=https://your-ai-api.example.com/extract
 ZEBRA_PRINT_API_URL_REAL=https://your-print-service.example.com/api
 ```
 
-In each n8n workflow, the relevant HTTP Request nodes read `USE_MOCK` env vars via n8n credentials or directly from `$env`. When `USE_MOCK=false`, they switch to the `*_REAL` URL.
-
 > Note: real 1C and AI credentials must also be set in n8n credential store.
+
+---
+
+## Setting up Google Sheets (Реестр УПД AXM)
+
+1. Create a Google Cloud project and enable the **Sheets API**
+2. Create a **Service Account**, download the JSON key
+3. Share the target Google Sheet with the service account email (Editor role)
+4. Set in `.env`:
+   ```dotenv
+   GSHEET_SPREADSHEET_ID=<your spreadsheet ID from the URL>
+   GSHEET_REGISTRY_SHEET=Реестр УПД AXM
+   ```
+5. In n8n UI: **Settings → Credentials → New Credential → Google Sheets OAuth2 API**
+   - Name it exactly: **Google Sheets AXM Account**
+   - Paste the service account JSON
+6. The sheet must have these column headers in row 1 (columns A–K):
+   ```
+   Дата | Торговая сеть | Заказ | case_id | УПД | Накладные | Водитель | Паллеты | 1С заказ | Статус | Примечания
+   ```
 
 ---
 
 ## Resetting local environment (full wipe)
 
 ```bash
+# Linux/macOS
 bash scripts/reset-local.sh
-# then:
 bash scripts/bootstrap.sh
 ```
 
-Destroys all Docker volumes (postgres data, minio data, n8n state). Useful when schema changes require a clean slate.
+```powershell
+# Windows
+.\scripts\reset-local.ps1
+.\scripts\bootstrap.ps1
+```
+
+Destroys all Docker volumes (postgres data, minio data, n8n state).
 
 ---
 
-## macOS-specific notes
+## Windows deployment notes
 
-- `base64` on macOS does not support `-w0`. The export script uses `printf | base64` which is portable.
-- Docker Desktop on macOS uses a Linux VM; service-to-service calls inside Compose still use container names (not localhost).
-- File permissions on bind-mounted `./workflows` are read-only (`:ro`) — edit workflow files in the repo, not in the container.
+- Use **Docker Desktop** with WSL2 backend for best performance
+- All `docker compose` commands work identically in PowerShell
+- File paths in commands use backslash (`\`); Docker Compose bind-mounts use forward slash (handled automatically)
+- Line endings: keep `.env` and SQL files with LF endings (Git: `core.autocrlf=input`)
+  ```powershell
+  git config core.autocrlf input
+  ```
+- The `bootstrap.ps1` script loads `.env` into the current PowerShell session; it does NOT persist between terminals
+- For production on Windows Server: use **Docker Engine** (not Desktop) + a Windows service wrapper for auto-start
 
 ---
 
@@ -165,13 +243,13 @@ Destroys all Docker volumes (postgres data, minio data, n8n state). Useful when 
 n8n must be reachable from Telegram servers. For local dev use [ngrok](https://ngrok.com/) or [cloudflared tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/).
 
 ```bash
-# Example with ngrok
 ngrok http 5678
 # Copy the https URL → set N8N_WEBHOOK_URL=https://xxxx.ngrok.io in .env
 # Restart n8n: docker compose restart n8n
 ```
 
 Telegram webhook paths registered in workflows:
+
 - `/webhook/tg-callback` — inline keyboard callbacks
 - `/webhook/tg-message` — incoming text messages
 - `/webhook/order-event` — EDI order events
@@ -182,7 +260,12 @@ Telegram webhook paths registered in workflows:
 
 ## Architecture notes
 
-- **case_id** is the root identifier. All tables (orders, shipments, manual_requests, product_docs, audit_log) reference it.
-- **Telegram does not confirm signatures.** The EDI/signature portal sends a callback to `/webhook/signature-callback/{case_id}`. Telegram only sends a notification link and acknowledgement buttons.
-- **document_status** is entirely separate from **order_status** and **shipment_status**. No cross-domain enum values.
-- **SKU→doc mapping** lives in `case_document_links`. Auto-populated when order_lines are saved; also updated when new product docs are ingested.
+- **case_id** is the root identifier. All tables reference it.
+- **Bidding phase**: order starts in `bidding` status; EDI changes are auto-confirmed before moving to `waiting_for_signature`.
+- **Telegram does not confirm signatures.** Only the EDI portal sends `/webhook/signature-callback/{case_id}`.
+- **Signed version → 1C**: immediately after EDI signature, `wf_signature_confirmation` registers the order in 1C and saves `onec_order_id`.
+- **Warehouse notice**: no prices, quantities only. Sent before mandatory doc check and Google Sheets update.
+- **Google Sheets row**: appended after warehouse notice. Driver and pallet inputs are requested only after the row is written.
+- **Mandatory doc check**: runs per `network_id + SKU` using `mandatory_doc_requirements` table. Alerts via Telegram if any required doc is missing.
+- **Doc expiry threshold**: 10 days (changed from 14).
+- **document_status**, **order_status**, **shipment_status** are completely independent enums.

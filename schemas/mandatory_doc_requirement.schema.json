@@ -1,0 +1,45 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "mandatory_doc_requirement",
+  "title": "MandatoryDocRequirement",
+  "description": "Rule that specifies which document type is required for a given trading network + SKU combination",
+  "type": "object",
+  "required": ["network_id", "sku", "doc_type"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "network_id": {
+      "type": "string",
+      "description": "Trading network identifier (e.g. METRO_RU, ASHAN_RU)"
+    },
+    "sku": {
+      "type": "string",
+      "description": "Product SKU this rule applies to"
+    },
+    "doc_type": {
+      "type": "string",
+      "enum": ["phytosanitary_certificate", "quality_cert", "permit", "other"],
+      "description": "Document type that is required"
+    },
+    "is_required": {
+      "type": "boolean",
+      "default": true,
+      "description": "Set to false to temporarily disable without deleting the rule"
+    },
+    "notes": {
+      "type": ["string", "null"],
+      "description": "Human-readable note about why this document is required"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "additionalProperties": false
+}

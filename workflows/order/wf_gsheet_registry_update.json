@@ -1,0 +1,128 @@
+{
+  "name": "wf_gsheet_registry_update",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "node-gsr-001",
+      "name": "Execute Workflow Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT o.order_id, o.network_id, o.status AS order_status, s.upd_id, s.invoice_ids, s.driver_name, s.pallet_count, s.onec_order_id, o.responsible_chat_id, o.warehouse_chat_ids FROM fruit_orchestrator.orders o JOIN fruit_orchestrator.shipments s ON s.order_id = o.order_id WHERE o.case_id = '{{ $json.case_id }}'",
+        "options": {}
+      },
+      "id": "node-gsr-002",
+      "name": "Fetch Order + Shipment",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $input.item.json;\nconst caseId = $('Execute Workflow Trigger').item.json.case_id;\nconst now = new Date().toLocaleDateString('ru-RU');\nreturn [{ json: {\n  case_id:       caseId,\n  order_id:      d.order_id,\n  network_id:    d.network_id,\n  order_status:  d.order_status,\n  responsible_chat_id:   d.responsible_chat_id,\n  warehouse_chat_ids:    d.warehouse_chat_ids,\n  row: {\n    date:        now,\n    network:     d.network_id,\n    order_id:    d.order_id,\n    case_id:     caseId,\n    upd_id:      d.upd_id      || 'ожидание',\n    invoice_ids: (d.invoice_ids || []).join(', ') || 'ожидание',\n    driver:      d.driver_name || 'ожидание',\n    pallets:     d.pallet_count != null ? String(d.pallet_count) : 'ожидание',\n    onec_order:  d.onec_order_id || 'ожидание',\n    status:      d.order_status,\n    notes:       ''\n  }\n} }];"
+      },
+      "id": "node-gsr-003",
+      "name": "Build Registry Row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $env.GSHEET_SPREADSHEET_ID }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "={{ $env.GSHEET_REGISTRY_SHEET }}"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Дата":         "={{ $json.row.date }}",
+            "Торговая сеть":"={{ $json.row.network }}",
+            "Заказ":        "={{ $json.row.order_id }}",
+            "case_id":      "={{ $json.row.case_id }}",
+            "УПД":          "={{ $json.row.upd_id }}",
+            "Накладные":    "={{ $json.row.invoice_ids }}",
+            "Водитель":     "={{ $json.row.driver }}",
+            "Паллеты":      "={{ $json.row.pallets }}",
+            "1С заказ":     "={{ $json.row.onec_order }}",
+            "Статус":       "={{ $json.row.status }}",
+            "Примечания":   "={{ $json.row.notes }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "node-gsr-004",
+      "name": "Append Row to Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [900, 300],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "gsheets-creds",
+          "name": "Google Sheets AXM Account"
+        }
+      },
+      "notes": "Credential 'Google Sheets AXM Account' must be configured in n8n UI with service account JSON from GSHEET_CREDENTIALS_JSON env var."
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "schema": "fruit_orchestrator",
+        "table": "audit_log",
+        "columns": "case_id,order_id,workflow,event,actor,payload",
+        "options": {}
+      },
+      "id": "node-gsr-005",
+      "name": "Audit: gsheet_row_appended",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [1120, 300]
+    },
+    {
+      "parameters": {
+        "workflowId": { "__rl": true, "mode": "name", "value": "wf_manual_driver_input" }
+      },
+      "id": "node-gsr-006",
+      "name": "→ wf_manual_driver_input",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [1340, 200]
+    },
+    {
+      "parameters": {
+        "workflowId": { "__rl": true, "mode": "name", "value": "wf_manual_pallet_input" }
+      },
+      "id": "node-gsr-007",
+      "name": "→ wf_manual_pallet_input",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [1340, 400]
+    }
+  ],
+  "connections": {
+    "Execute Workflow Trigger": { "main": [[{ "node": "Fetch Order + Shipment",          "type": "main", "index": 0 }]] },
+    "Fetch Order + Shipment":   { "main": [[{ "node": "Build Registry Row",              "type": "main", "index": 0 }]] },
+    "Build Registry Row":       { "main": [[{ "node": "Append Row to Google Sheets",     "type": "main", "index": 0 }]] },
+    "Append Row to Google Sheets": { "main": [[{ "node": "Audit: gsheet_row_appended",  "type": "main", "index": 0 }]] },
+    "Audit: gsheet_row_appended": {
+      "main": [[
+        { "node": "→ wf_manual_driver_input",  "type": "main", "index": 0 },
+        { "node": "→ wf_manual_pallet_input",  "type": "main", "index": 0 }
+      ]]
+    }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "tags": [{ "name": "order" }, { "name": "v3" }, { "name": "gsheets" }]
+}

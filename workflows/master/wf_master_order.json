@@ -35,8 +35,7 @@
             { "value2": "edi_order_received",     "output": 0 },
             { "value2": "signature_completed",    "output": 1 },
             { "value2": "order_details_received", "output": 2 },
-            { "value2": "warehouse_confirmed",    "output": 3 },
-            { "value2": "manual_retry",           "output": 4 }
+            { "value2": "manual_retry",           "output": 3 }
           ]
         }
       },
@@ -78,23 +77,13 @@
     },
     {
       "parameters": {
-        "workflowId": { "__rl": true, "mode": "name", "value": "wf_1c_preparation" }
-      },
-      "id": "node-wmo-007",
-      "name": "→ wf_1c_preparation",
-      "type": "n8n-nodes-base.executeWorkflow",
-      "typeVersion": 1,
-      "position": [900, 460]
-    },
-    {
-      "parameters": {
         "jsCode": "// manual_retry: read last_checkpoint from cases table\n// re-dispatch to appropriate sub-workflow\nconst caseId = $input.item.json.case_id;\nreturn [{ json: { case_id: caseId, retry: true } }];"
       },
-      "id": "node-wmo-008",
+      "id": "node-wmo-007",
       "name": "Retry Handler",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [900, 560]
+      "position": [900, 460]
     }
   ],
   "connections": {
@@ -106,15 +95,14 @@
     },
     "Route by event_type": {
       "main": [
-        [{ "node": "→ wf_edi_order_intake",          "type": "main", "index": 0 }],
-        [{ "node": "→ wf_signature_confirmation",    "type": "main", "index": 0 }],
-        [{ "node": "→ wf_order_details_processing",  "type": "main", "index": 0 }],
-        [{ "node": "→ wf_1c_preparation",            "type": "main", "index": 0 }],
-        [{ "node": "Retry Handler",                   "type": "main", "index": 0 }]
+        [{ "node": "→ wf_edi_order_intake",         "type": "main", "index": 0 }],
+        [{ "node": "→ wf_signature_confirmation",   "type": "main", "index": 0 }],
+        [{ "node": "→ wf_order_details_processing", "type": "main", "index": 0 }],
+        [{ "node": "Retry Handler",                  "type": "main", "index": 0 }]
       ]
     }
   },
   "active": true,
   "settings": { "executionOrder": "v1" },
-  "tags": [{ "name": "master" }, { "name": "v2" }]
+  "tags": [{ "name": "master" }, { "name": "v3" }]
 }

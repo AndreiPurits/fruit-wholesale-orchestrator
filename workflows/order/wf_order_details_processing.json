@@ -65,43 +65,46 @@
       "name": "→ wf_warehouse_notice",
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1,
-      "position": [1340, 200]
+      "position": [1340, 300],
+      "notes": "Sequential — awaits completion so warehouse notice is sent before mandatory doc check and GSheets update."
     },
     {
       "parameters": {
-        "workflowId": { "__rl": true, "mode": "name", "value": "wf_manual_driver_input" }
+        "workflowId": { "__rl": true, "mode": "name", "value": "wf_mandatory_doc_check" }
       },
       "id": "node-odp-007",
-      "name": "→ wf_manual_driver_input",
+      "name": "→ wf_mandatory_doc_check",
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1,
-      "position": [1340, 320]
+      "position": [1560, 200],
+      "notes": "Checks that all required documents for this network+SKU combination are present."
     },
     {
       "parameters": {
-        "workflowId": { "__rl": true, "mode": "name", "value": "wf_manual_pallet_input" }
+        "workflowId": { "__rl": true, "mode": "name", "value": "wf_gsheet_registry_update" }
       },
       "id": "node-odp-008",
-      "name": "→ wf_manual_pallet_input",
+      "name": "→ wf_gsheet_registry_update",
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1,
-      "position": [1340, 440]
+      "position": [1560, 400],
+      "notes": "Appends row to Google Sheets 'Реестр УПД и транспорт (AXM)', then triggers driver + pallet input requests."
     }
   ],
   "connections": {
-    "Execute Workflow Trigger": { "main": [[{ "node": "Update Order Status", "type": "main", "index": 0 }]] },
-    "Update Order Status":     { "main": [[{ "node": "Prepare Line Items",   "type": "main", "index": 0 }]] },
-    "Prepare Line Items":      { "main": [[{ "node": "Insert Order Lines",   "type": "main", "index": 0 }]] },
+    "Execute Workflow Trigger": { "main": [[{ "node": "Update Order Status",   "type": "main", "index": 0 }]] },
+    "Update Order Status":     { "main": [[{ "node": "Prepare Line Items",     "type": "main", "index": 0 }]] },
+    "Prepare Line Items":      { "main": [[{ "node": "Insert Order Lines",     "type": "main", "index": 0 }]] },
     "Insert Order Lines":      { "main": [[{ "node": "Auto-link Docs by SKU", "type": "main", "index": 0 }]] },
-    "Auto-link Docs by SKU":   {
+    "Auto-link Docs by SKU":   { "main": [[{ "node": "→ wf_warehouse_notice", "type": "main", "index": 0 }]] },
+    "→ wf_warehouse_notice":   {
       "main": [[
-        { "node": "→ wf_warehouse_notice",    "type": "main", "index": 0 },
-        { "node": "→ wf_manual_driver_input", "type": "main", "index": 0 },
-        { "node": "→ wf_manual_pallet_input", "type": "main", "index": 0 }
+        { "node": "→ wf_mandatory_doc_check",      "type": "main", "index": 0 },
+        { "node": "→ wf_gsheet_registry_update",   "type": "main", "index": 0 }
       ]]
     }
   },
   "active": false,
   "settings": { "executionOrder": "v1" },
-  "tags": [{ "name": "order" }, { "name": "v2" }]
+  "tags": [{ "name": "order" }, { "name": "v3" }]
 }

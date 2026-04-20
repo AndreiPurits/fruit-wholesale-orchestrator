@@ -82,17 +82,57 @@
       "typeVersion": 1,
       "position": [1560, 300],
       "notes": "Informational only. Tells responsible person the signature was confirmed by EDI portal."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ONEC_API_BASE_URL }}/orders",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "X-Idempotency-Key", "value": "={{ $('Execute Workflow Trigger').item.json.case_id }}-1c-register" }]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            { "name": "order_id",    "value": "={{ $('Execute Workflow Trigger').item.json.order_id }}" },
+            { "name": "case_id",     "value": "={{ $('Execute Workflow Trigger').item.json.case_id }}" },
+            { "name": "signed_at",   "value": "={{ $('Validate EDI Callback').item.json.signed_at }}" },
+            { "name": "signer_name", "value": "={{ $('Validate EDI Callback').item.json.signer_name }}" }
+          ]
+        },
+        "options": { "retry": { "enabled": true, "maxTries": 5 } }
+      },
+      "id": "node-sc-008",
+      "name": "Register signed order in 1C",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1780, 300],
+      "notes": "Sends signed EDI document to 1C. Returns onec_order_id used for UPD creation in wf_1c_preparation."
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE fruit_orchestrator.orders    SET status = 'sent_to_1c', updated_at = NOW() WHERE case_id = '{{ $('Execute Workflow Trigger').item.json.case_id }}';\nUPDATE fruit_orchestrator.shipments SET onec_order_id = '{{ $json.id }}',  updated_at = NOW() WHERE case_id = '{{ $('Execute Workflow Trigger').item.json.case_id }}'",
+        "options": {}
+      },
+      "id": "node-sc-009",
+      "name": "Save 1C order ID + update status",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [2000, 300]
     }
   ],
   "connections": {
-    "Execute Workflow Trigger":      { "main": [[{ "node": "Notify via Telegram (link only)", "type": "main", "index": 0 }]] },
-    "Notify via Telegram (link only)": { "main": [[{ "node": "Store execution_id for resume", "type": "main", "index": 0 }]] },
-    "Store execution_id for resume": { "main": [[{ "node": "Wait for EDI Signature Callback", "type": "main", "index": 0 }]] },
-    "Wait for EDI Signature Callback": { "main": [[{ "node": "Validate EDI Callback", "type": "main", "index": 0 }]] },
-    "Validate EDI Callback":         { "main": [[{ "node": "Update Order: signed", "type": "main", "index": 0 }]] },
-    "Update Order: signed":          { "main": [[{ "node": "Notify: signature confirmed", "type": "main", "index": 0 }]] }
+    "Execute Workflow Trigger":       { "main": [[{ "node": "Notify via Telegram (link only)",  "type": "main", "index": 0 }]] },
+    "Notify via Telegram (link only)":{ "main": [[{ "node": "Store execution_id for resume",   "type": "main", "index": 0 }]] },
+    "Store execution_id for resume":  { "main": [[{ "node": "Wait for EDI Signature Callback", "type": "main", "index": 0 }]] },
+    "Wait for EDI Signature Callback":{ "main": [[{ "node": "Validate EDI Callback",           "type": "main", "index": 0 }]] },
+    "Validate EDI Callback":          { "main": [[{ "node": "Update Order: signed",             "type": "main", "index": 0 }]] },
+    "Update Order: signed":           { "main": [[{ "node": "Notify: signature confirmed",      "type": "main", "index": 0 }]] },
+    "Notify: signature confirmed":    { "main": [[{ "node": "Register signed order in 1C",     "type": "main", "index": 0 }]] },
+    "Register signed order in 1C":    { "main": [[{ "node": "Save 1C order ID + update status","type": "main", "index": 0 }]] }
   },
   "active": false,
   "settings": { "executionOrder": "v1" },
-  "tags": [{ "name": "order" }, { "name": "v2" }]
+  "tags": [{ "name": "order" }, { "name": "v3" }]
 }
